@@ -2,11 +2,14 @@
 import { onBeforeUnmount, ref } from "vue"
 import { trendTable, type TrendTable } from "../utils/trendTable"
 import type { DashboardChart } from "../chartRuntime"
+import type { TrendMetric } from "../utils/detailTrend"
+import { formatPostShare } from "../utils/format"
 
 const props = defineProps<{
   chartId: string
   periods: string[]
   selectedPeriod: string
+  metric?: TrendMetric
 }>()
 const emit = defineEmits<{ select: [period: string] }>()
 const open = ref(false)
@@ -65,7 +68,7 @@ onBeforeUnmount(() => { request++; detach() })
               <button v-if="periods.includes(row.period)" class="text-action" :aria-pressed="selectedPeriod === row.period" :aria-label="`${row.period} 代表帖子`" @click="emit('select', selectedPeriod === row.period ? '' : row.period)">{{ row.period }}</button>
               <span v-else>{{ row.period }}</span>
             </th>
-            <td v-for="(value, index) in row.values" :key="index">{{ value === null ? '未知' : value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }}</td>
+            <td v-for="(value, index) in row.values" :key="index">{{ metric === 'share' ? formatPostShare(value) : value === null ? '未知' : value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }}</td>
           </tr>
         </tbody>
       </table>

@@ -4,6 +4,7 @@ import AggregateGroupCards from "../components/AggregateGroupCards.vue"
 import AggregateGroupTrend from "../components/AggregateGroupTrend.vue"
 import ComparisonSelect from "../components/ComparisonSelect.vue"
 import DeferredSection from "../components/DeferredSection.vue"
+import DetailTrendHeader from "../components/DetailTrendHeader.vue"
 import LoadingState from "../components/LoadingState.vue"
 import PeriodSelect from "../components/PeriodSelect.vue"
 import RankedColumns from "../components/RankedColumns.vue"
@@ -15,19 +16,20 @@ import TrendDataTable from "../components/TrendDataTable.vue"
 import ViewSectionNav from "../components/ViewSectionNav.vue"
 import { getJson } from "../services/dataClient"
 import type { DashboardChart } from "../chartRuntime"
-import { categoricalColors, chartTheme, comparisonColors, comparisonDashes, comparisonSymbols, heatmapColors } from "../chartTheme"
+import { categoricalColors, chartTheme, comparisonColors, heatmapColors } from "../chartTheme"
 import type {
   Grain, RankedColumn, RankedItem, RepresentativeComment,
   RepresentativeCommentSummary, SearchOption,
 } from "../types/analytics"
 import { aggregateItemDisplayMinimum } from "../utils/aggregateGroups"
+import { renderDetailTrend, type TrendMetric } from "../utils/detailTrend"
 import { paginationItems } from "../utils/pagination"
 import { chartTooltip, escapeHtml } from "../utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "../utils/representativeComments"
 import { clearLegendHoverAfterSelection, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "../utils/chartLayout"
 import { scrollToSection } from "../utils/scroll"
 import { stageHotspotsForRange, type StageHotspotRow } from "../utils/stageHotspots"
-import { formatDateTime, formatKnownNumber, formatNumber } from "../utils/format"
+import { formatDateTime, formatKnownNumber, formatNumber, formatPostShare } from "../utils/format"
 
 type HotspotRow = [string, string, number, number, number, number, number, number, number, number, number, boolean]
 type ContentCountRow = [string, string, number]
@@ -81,6 +83,7 @@ const props = defineProps<{
   grain: Grain
   selectedTerm: string
   comparedTerms: string[]
+  trendMetric: TrendMetric
   selectedPeriod: string
   topLimit: number
   trendLimit: number
@@ -90,6 +93,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:selectedTerm": [term: string]
   "update:comparedTerms": [terms: string[]]
+  "update:trendMetric": [metric: TrendMetric]
   "update:selectedPeriod": [period: string]
   "update:topLimit": [limit: number]
   "update:trendLimit": [limit: number]
@@ -432,8 +436,7 @@ function buildDetailSeries(term: string, rawDetail: any): HotspotItem[] {
     const values = termRows.filter((item: HotspotItem) => item.period.startsWith(period))
     const annual = annualSource.get(period)
     const count = values.reduce((sum, item) => sum + item.count, 0)
-    const total = availablePeriods.value.filter(month => month.startsWith(period))
-      .reduce((sum, month) => sum + Number(index.value.period_totals[month] || 0), 0)
+    const total = contentPeriodTotals.value.get(period) || 0
     return {
       period, term, count,
       authors: Math.max(0, ...values.map(item => item.authors)),
@@ -453,11 +456,12 @@ const detailSeries = computed(() => buildDetailSeries(props.selectedTerm, detail
 const detailStats = computed(() => {
   const active = detailSeries.value.filter(item => item.count > 0)
   const total = active.reduce((sum, item) => sum + item.count, 0)
+  const eligible = [...contentPeriodTotals.value.values()].reduce((sum, n) => sum + n, 0)
   const peak = [...active].sort((a, b) => b.count - a.count)[0]
   const latest = active[active.length - 1]
   return {
     total,
-    share: total / Math.max(1, availablePeriods.value.reduce((sum, period) => sum + Number(index.value?.period_totals?.[period] || 0), 0)) * 100,
+    share: eligible ? total / eligible * 100 : null,
     peak: peak?.period || "-",
     burst: latest?.burst || 0,
     contentRank: latest?.contentRank || 0,
@@ -476,13 +480,13 @@ const detailFamilyDescription = computed(() => {
 })
 
 const detailMatchLabel = computed(() =>
-  detail.value?.family_members?.length ? "匹配该关键词组" : "标题包含该词"
+  detail.value?.family_members?.length ? "匹配该关键词组" : "标题分词匹配"
 )
 
 const detailMatchDescription = computed(() =>
   detail.value?.family_members?.length
     ? `标题匹配“${props.selectedTerm}”关键词组`
-    : `标题包含“${props.selectedTerm}”`
+    : `的标题分词匹配“${props.selectedTerm}”`
 )
 
 const relationOptions = computed<Array<{
@@ -803,97 +807,22 @@ async function renderTrend() {
     trendChart?.dispose()
     trendChart = runtime.initChart(element)
   }
-  const seriesDetails = [
-    { name: props.selectedTerm, detail: detail.value, color: chartTheme.selected, main: true },
-    ...props.comparedTerms.map((term, comparisonIndex) => ({
-      name: term,
-      detail: comparisonDetails.value[term],
-      color: comparisonColors[comparisonIndex],
-      main: false,
-    })),
-  ].filter(item => Boolean(item.detail))
-  const seriesValues = new Map(seriesDetails.map(item => [item.name, buildDetailSeries(item.name, item.detail)]))
-  const periods = detailSeries.value.map(item => item.period)
-  const selectablePeriods = new Set(detailPeriodOptions.value)
-  const legendLayout = seriesDetails.length > 1
-    ? wrappedLegendLayout(element, seriesDetails.map(item => item.name))
-    : null
-  const chartSides = responsiveChartSides(element)
-  if (!legendLayout) element.style.height = "300px"
-  element.dataset.selectedPeriod = props.selectedPeriod
-  trendChart.resize()
-  trendChart.setOption({
-    aria: { enabled: true }, animation: false,
-    color: seriesDetails.map(item => item.color),
-    tooltip: {
-      trigger: "axis", confine: true, enterable: true,
-      formatter: (params: any[]) => {
-        const items = [...params].sort((a, b) => Number(b.value) - Number(a.value))
-        const rows = items.map(item => {
-          const point = seriesValues.get(item.seriesName)?.[item.dataIndex]
-          const rank = point?.contentRank ? `#${formatNumber(point.contentRank)}` : "未入榜"
-          return { marker: item.marker, name: item.seriesName, value: formatNumber(point?.count), detail: `${rank} · ${Number(point?.share || 0).toFixed(2)}%` }
-        })
-        return chartTooltip(items[0]?.axisValueLabel, rows, 1)
-      },
-    },
-    legend: legendLayout?.option || { show: false },
-    grid: { top: 24, ...chartSides, bottom: legendLayout?.gridBottom || 54 },
-    xAxis: { type: "category", data: periods, axisLabel: { color: chartTheme.axis, fontSize: 11, hideOverlap: true, showMinLabel: true, showMaxLabel: true }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
-    yAxis: { type: "value", name: "帖子数", axisLabel: { color: chartTheme.axis, fontSize: 11 }, splitLine: { lineStyle: { color: chartTheme.gridLine } } },
-    series: seriesDetails.map((item, index) => {
-      const values = seriesValues.get(item.name) || []
-      return {
-        name: item.name,
-        type: "line",
-        showSymbol: item.main || periods.length <= 24,
-        symbol: comparisonSymbols[index],
-        symbolSize: 6,
-        smooth: false,
-        cursor: item.main ? "pointer" : "default",
-        data: values.map(point => {
-          if (!item.main) return point.count
-          const selected = props.selectedPeriod === point.period
-          const selectable = point.count > 0 && selectablePeriods.has(point.period)
-          return {
-            value: point.count,
-            symbolSize: selectable ? (selected ? 9 : 5) : 0,
-            itemStyle: {
-              color: selected ? item.color : "#ffffff",
-              borderColor: item.color,
-              borderWidth: selected ? 2 : 1.5,
-            },
-            emphasis: {
-              scale: 1.3,
-              itemStyle: {
-                color: selected ? item.color : "#ffffff",
-                borderColor: item.color,
-                borderWidth: 2,
-              },
-            },
-          }
-        }),
-        lineStyle: { width: item.main ? 3 : 2.2, color: item.color, type: comparisonDashes[index] },
-        itemStyle: { color: item.color },
-        areaStyle: item.main && seriesDetails.length === 1 ? { color: "rgba(217,72,65,.08)" } : undefined,
-        emphasis: { focus: "series", lineStyle: { width: item.main ? 4 : 3.5 } },
-      }
-    }),
-  } as any, true)
-  clearLegendHoverAfterSelection(trendChart)
-  trendChart.off("click")
-  trendChart.on("click", (params: any) => {
-    const period = String(params.name || "")
-    if (
-      params.componentType === "series"
-      && params.seriesName === props.selectedTerm
-      && selectablePeriods.has(period)
-    ) {
+  const lines = [
+    { name: props.selectedTerm, points: detailSeries.value, color: chartTheme.selected },
+    ...props.comparedTerms.flatMap((name, i) => comparisonDetails.value[name]
+      ? [{ name, points: buildDetailSeries(name, comparisonDetails.value[name]), color: comparisonColors[i] }]
+      : []),
+  ]
+  renderDetailTrend(trendChart, contentPeriodTotals.value, lines, {
+    metric: props.trendMetric,
+    from: props.fromPeriod, to: props.toPeriod,
+    selectedPeriod: props.selectedPeriod,
+    selectablePeriods: detailPeriodOptions.value,
+    select(period) {
       scrollToPostsAfterPeriodChange = true
-      emit("update:selectedPeriod", props.selectedPeriod === period ? "" : period)
-    }
+      emit("update:selectedPeriod", period)
+    },
   })
-  trendChart.resize()
 }
 
 async function loadRows() {
@@ -1208,6 +1137,9 @@ watch(() => props.topLimit, async () => {
 watch(() => props.trendLimit, async () => {
   if (props.mode === "evolution") await renderContentTrend()
 })
+watch(() => props.trendMetric, () => {
+  if (props.mode === "detail") renderTrend()
+})
 watch(() => props.selectedTerm, term => {
   if (props.mode !== "detail" || mountingDetail) return
   if (props.comparedTerms.includes(term)) {
@@ -1370,18 +1302,18 @@ onBeforeUnmount(() => {
         <template v-else-if="detail">
           <div class="metric-grid four topic-detail-metrics">
             <article class="metric"><span>相关帖子</span><strong>{{ formatNumber(detailStats.total) }}</strong><em>{{ detailMatchLabel }}</em></article>
-            <article class="metric"><span>帖子占比</span><strong>{{ detailStats.share.toFixed(2) }}%</strong><em>占所选范围有效帖子</em></article>
+            <article class="metric"><span>帖子占比</span><strong>{{ formatPostShare(detailStats.share) }}</strong><em>占纳入标题分析的帖子</em></article>
             <article class="metric"><span>活跃峰值</span><strong class="metric-date">{{ detailStats.peak }}</strong><em>相关帖子最多</em></article>
             <article class="metric"><span>期末排名</span><strong>{{ detailStats.contentRank ? `#${formatNumber(detailStats.contentRank)}` : '未入榜' }}</strong><em>结束{{ grain === 'month' ? '月份' : '年份' }}关键词排名</em></article>
           </div>
           <section class="topic-detail-trend">
-            <header class="detail-trend-header">
-              <div><h3>{{ selectedTerm }} 趋势</h3><p>展示所选时间范围内标题匹配各关键词或关键词组的帖子数；点击主关键词的空心圆点可查看该期代表帖子，实心圆点表示已选中。</p></div>
-              <ComparisonSelect v-model="comparedTermsModel" label="对比关键词" :options="comparisonOptions" :exclude="[selectedTerm]" :suggested-values="comparisonSuggestedValues" :loading="comparisonLoading" />
-            </header>
+            <DetailTrendHeader :model-value="trendMetric" :title="selectedTerm" @update:model-value="emit('update:trendMetric', $event)">
+              只统计标题分词，不含正文和评论。占比以同期有效帖子中有标题且不在推广节点的帖子为基数。点击主关键词的圆点可查看该期代表帖子。
+              <template #comparison><ComparisonSelect v-model="comparedTermsModel" label="对比关键词" :options="comparisonOptions" :exclude="[selectedTerm]" :suggested-values="comparisonSuggestedValues" :loading="comparisonLoading" /></template>
+            </DetailTrendHeader>
             <p v-if="comparisonError" class="comparison-error">{{ comparisonError }}</p>
             <div id="content-term-trend" class="chart compact-chart"></div>
-            <TrendDataTable chart-id="content-term-trend" :periods="detailPeriodOptions" :selected-period="selectedPeriod" @select="emit('update:selectedPeriod', $event)" />
+            <TrendDataTable chart-id="content-term-trend" :metric="trendMetric" :periods="detailPeriodOptions" :selected-period="selectedPeriod" @select="emit('update:selectedPeriod', $event)" />
           </section>
           <p class="topic-detail-scope-note detail-history-note"><strong>历史关联 · 不随时间筛选变化</strong>{{ formatNumber(detail.total) }} 个帖子{{ detailMatchDescription }}。{{ detailFamilyDescription }}标题共现按同一标题包含两个词的帖子数计算；关联话题来自帖子原始标签，每栏最多 20 项。</p>
           <div v-if="relationOptions.length" class="content-relation-toolbar">

@@ -19,6 +19,12 @@ export function formatKnownNumber(value: number | undefined, digits = 0) {
   return formatNumber(value, digits)
 }
 
+export function formatPostShare(percent: number | null) {
+  if (percent === null) return "无样本"
+  if (percent > 0 && percent < 0.01) return "<0.01%"
+  return `${percent.toFixed(2)}%`
+}
+
 export function formatDateTime(timestamp: number | undefined) {
   if (!timestamp) return "时间未知"
   const parts = dashboardDateTimeFormatter.formatToParts(
