@@ -6,13 +6,14 @@ import re
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD = ROOT / "analysis" / "v2ex-analysis"
 DIST = DASHBOARD / "dist"
 ARTIFACT_DIR = ROOT / "dist" / "dashboard-deploy"
-REMOTE_RE = re.compile(r"^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+$")
+REMOTE_RE = re.compile(r"^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*$")
 REMOTE_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 HEALTH_URL_RE = re.compile(
@@ -30,7 +31,7 @@ retain_asset() {
 }
 
 if [[ -f "$root/dist/assets-current.txt" ]]; then
-  while IFS= read -r asset; do retain_asset "$asset"; done < "$root/dist/assets-current.txt"
+  while IFS= read -r asset || [[ -n "$asset" ]]; do retain_asset "$asset"; done < "$root/dist/assets-current.txt"
 elif [[ -d "$root/dist/assets" ]]; then
   while IFS= read -r asset; do
     retain_asset "assets/$asset"
@@ -48,20 +49,28 @@ health_url="$4"
 override="$5"
 keep_releases="$6"
 release_dir="$root/.releases"
+incoming="$release_dir/$7"
 archive="$release_dir/$bundle"
 sidecar="$archive.sha256"
 staging="$release_dir/staging-$version-$$"
 backup="$root/.dist-previous"
 
 mkdir -p "$release_dir"
+cleanup_upload() {
+  rm -f -- "$incoming/$bundle" "$incoming/$bundle.sha256"
+  rmdir -- "$incoming" 2>/dev/null || true
+}
+trap cleanup_upload EXIT
 exec 9>"$root/.deploy.lock"
 flock -n 9 || { echo "Another dashboard deployment is running." >&2; exit 1; }
 
-cd "$release_dir"
+cd "$incoming"
 sha256sum -c "$(basename "$sidecar")"
+mv -- "$bundle" "$bundle.sha256" "$release_dir/"
+cd "$release_dir"
 rm -rf "$staging"
 mkdir -p "$staging"
-tar -xzf "$archive" -C "$staging"
+tar --no-same-owner -xzf "$archive" -C "$staging"
 test -f "$staging/dist/index.html"
 test -f "$staging/dist/dynamic-manifest.json"
 test -d "$staging/dist/assets"
@@ -75,7 +84,7 @@ if [[ -n "$override" ]]; then
   compose+=(-f "$override")
 fi
 
-previous_container="$("${compose[@]}" ps -q dashboard 2>/dev/null || true)"
+previous_container="$("${compose[@]}" ps -a -q dashboard 2>/dev/null || true)"
 previous_image=""
 if [[ -n "$previous_container" ]]; then
   previous_image="$(docker inspect --format '{{.Image}}' "$previous_container" 2>/dev/null || true)"
@@ -84,19 +93,45 @@ if [[ -n "$previous_container" ]]; then
   fi
 fi
 
+dashboard_ready() {
+  local detail release
+  detail="$(find "$root/dist" -maxdepth 1 -type f -name 'dynamic-tag-details-*.json' -printf '%f\n' -quit)"
+  release="$(<"$root/dist/assets/app-release.json")" || return 1
+  [[ -n "$release" ]] && curl --fail --silent --max-time 3 "$health_url" >/dev/null \
+    && curl --fail --silent --max-time 3 "${health_url%/}/dynamic-manifest.json" >/dev/null \
+    && [[ "$(curl --fail --silent --max-time 3 "${health_url%/}/assets/app-release.json")" == "$release" ]] \
+    && { [[ -z "$detail" ]] || curl --fail --silent --max-time 3 "${health_url%/}/$detail" >/dev/null; } \
+    && { [[ ! -f "$root/.deploy/baidu-analytics.js" ]] || curl --fail --silent --max-time 3 "${health_url%/}/baidu-analytics.js" >/dev/null; }
+}
+
+wait_ready() {
+  local attempt
+  for ((attempt=0; attempt<$1; attempt++)); do
+    if dashboard_ready; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+replaced=false
 rollback() {
   status=$?
   trap - ERR
   set +e
-  if [[ -d "$backup" ]]; then
+  if [[ "$replaced" == true && -d "$backup" ]]; then
     rm -rf "$root/dist"
     mv "$backup" "$root/dist"
   fi
   if [[ -n "$previous_image" ]]; then
-    DASHBOARD_IMAGE_TAG=rollback "${compose[@]}" up -d --force-recreate --no-build
+    if DASHBOARD_IMAGE_TAG=rollback "${compose[@]}" up -d --force-recreate --no-build dashboard && wait_ready 20; then
+      echo "Previous dashboard release restored and healthy." >&2
+    else
+      echo "Rollback could not be verified. Check the dashboard service." >&2
+    fi
+  else
+    echo "Dashboard deployment failed; no prior image available for rollback." >&2
   fi
   rm -rf "$staging"
-  echo "Dashboard deployment failed; previous dist and image restored." >&2
   exit "$status"
 }
 trap rollback ERR
@@ -104,6 +139,7 @@ trap rollback ERR
 rm -rf "$backup"
 if [[ -d "$root/dist" ]]; then
   mv "$root/dist" "$backup"
+  replaced=true
 fi
 mv "$staging/dist" "$root/dist"
 rmdir "$staging"
@@ -111,23 +147,7 @@ rmdir "$staging"
 DASHBOARD_IMAGE_TAG="$version" "${compose[@]}" build dashboard
 DASHBOARD_IMAGE_TAG="$version" "${compose[@]}" up -d --force-recreate dashboard
 
-detail_file="$(find "$root/dist" -maxdepth 1 -type f -name 'dynamic-tag-details-*.json' -printf '%f\n' | sort | head -n 1)"
-dashboard_ready() {
-  curl --fail --silent "$health_url" >/dev/null \
-    && curl --fail --silent "${health_url%/}/dynamic-manifest.json" >/dev/null \
-    && { [[ -z "$detail_file" ]] || curl --fail --silent "${health_url%/}/$detail_file" >/dev/null; } \
-    && { [[ ! -f "$root/.deploy/baidu-analytics.js" ]] || curl --fail --silent "${health_url%/}/baidu-analytics.js" >/dev/null; }
-}
-
-ready=false
-for _ in {1..40}; do
-  if dashboard_ready; then
-    ready=true
-    break
-  fi
-  sleep 1
-done
-[[ "$ready" == true ]]
+wait_ready 40
 
 rm -rf "$backup"
 trap - ERR
@@ -170,7 +190,7 @@ def validate_arguments(
 ) -> None:
     if not REMOTE_RE.fullmatch(remote):
         raise ValueError("remote must use host or user@host without shell characters")
-    if not REMOTE_PATH_RE.fullmatch(remote_dir) or ".." in Path(remote_dir).parts:
+    if not REMOTE_PATH_RE.fullmatch(remote_dir) or not Path(remote_dir).name or ".." in Path(remote_dir).parts:
         raise ValueError("remote directory must be a simple absolute path")
     if not VERSION_RE.fullmatch(version):
         raise ValueError("version is not a valid Docker tag component")
@@ -192,7 +212,8 @@ def build_dashboard() -> None:
             "analysis/build_analytics.py --if-changed, or restore a verified local "
             "archive with scripts/install_dashboard_data.py. Data is not distributed via GitHub Releases."
         )
-    if not (DASHBOARD / "node_modules").is_dir():
+    installed_lock = DASHBOARD / "node_modules" / ".package-lock.json"
+    if not installed_lock.is_file() or (DASHBOARD / "package-lock.json").stat().st_mtime_ns > installed_lock.stat().st_mtime_ns:
         subprocess.run(["npm", "ci"], cwd=DASHBOARD, check=True)
     subprocess.run(["npm", "run", "build"], cwd=DASHBOARD, check=True)
     subprocess.run(["npm", "run", "test:budget"], cwd=DASHBOARD, check=True)
@@ -258,11 +279,19 @@ def main():
 
     if not args.skip_build:
         build_dashboard()
+    else:
+        subprocess.run(["npm", "run", "test:budget"], cwd=DASHBOARD, check=True)
     subprocess.run([
         sys.executable, str(ROOT / "scripts/verify_dashboard_release.py"),
         "--dist", str(DIST),
     ], check=True)
-    bundle = ARTIFACT_DIR / f"v2ex-dashboard-dist-{version}.tar.gz"
+    ARTIFACT_DIR.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="incoming-", dir=ARTIFACT_DIR) as upload:
+        upload_dist(args, version, Path(upload))
+
+
+def upload_dist(args, version: str, upload: Path):
+    bundle = upload / f"v2ex-dashboard-dist-{version}.tar.gz"
     packaged = package_dist(DIST, bundle)
     print(
         f"Packaged dist: {packaged['bytes']:,} bytes, "
@@ -270,8 +299,9 @@ def main():
     )
 
     release_dir = f"{args.remote_dir}/.releases"
+    incoming = f"{release_dir}/{upload.name}"
     subprocess.run(
-        ["ssh", "-p", str(args.port), args.remote, "mkdir", "-p", release_dir],
+        ["ssh", "-p", str(args.port), args.remote, "mkdir", "-p", incoming],
         check=True,
     )
     subprocess.run(
@@ -281,7 +311,7 @@ def main():
             str(args.port),
             str(packaged["archive"]),
             str(packaged["sidecar"]),
-            f"{args.remote}:{release_dir}/",
+            f"{args.remote}:{incoming}/",
         ],
         check=True,
     )
@@ -300,6 +330,7 @@ def main():
             args.health_url,
             args.compose_override,
             str(args.keep_releases),
+            upload.name,
         ],
         input=REMOTE_DEPLOY_SCRIPT,
         text=True,

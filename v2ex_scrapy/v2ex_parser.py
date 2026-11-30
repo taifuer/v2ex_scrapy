@@ -17,14 +17,18 @@ def parse_display_int(value: str, default: int = 0) -> int:
         return default
 
 
-def parse_member(response: scrapy.http.response.html.HtmlResponse):
+def parse_member(response: scrapy.http.response.html.HtmlResponse, *, expected_uid: int | None = None, expected_name: str | None = None):
     """parse page like https://www.v2ex.com/member/oldshensheep"""
 
-    username = response.xpath("//h1/text()").get("")
+    username = response.xpath("//h1/text()").get("").strip()
     avatar_url = response.css(".avatar::attr(src)").get("-1")
 
-    t = response.xpath('//div[@class="cell"]//tr/td/span[@class="gray"]/text()')
-    no = t.re_first(r"第 (\d+) 号", "-1")
+    t = response.css(".cell td span.gray::text")
+    no = int(t.re_first(r"第\s*(\d+)\s*号", "-1"))
+    if (response.status != 200 or not username or no <= 0
+            or (expected_uid is not None and no != expected_uid)
+            or (expected_name is not None and username.casefold() != expected_name.casefold())):
+        raise ValueError("Response is not the requested V2EX member profile")
     create_at = t.re_first(r"加入于 (.*)", "")
 
     social_list = []
@@ -35,7 +39,7 @@ def parse_member(response: scrapy.http.response.html.HtmlResponse):
         avatar_url=avatar_url,
         create_at=utils.time_to_timestamp(create_at),
         social_link=social_list,
-        uid=int(no),
+        uid=no,
     )
 
 

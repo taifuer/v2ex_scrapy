@@ -33,12 +33,13 @@ class V2exTopicSpider(scrapy.Spider):
                 self.logger.info(f"skip member id:{i}, because it exists")
 
     def parse(self, response: scrapy.http.response.html.HtmlResponse, uid: int):
-        for i in v2ex_parser.parse_member(response):
-            i.uid = uid
-            yield i
+        yield from v2ex_parser.parse_member(response, expected_uid=uid)
+
+    def closed(self, reason):
+        self.db.close()
 
     def member_err(self, failure):
-        if failure.check(HttpError):
+        if failure.check(HttpError) and failure.value.response.status == 404:
             yield MemberItem(
                 username="",
                 avatar_url="",

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from v2ex_scrapy.analysis_policy import GROUP_EXCLUDED_NODES
+
 
 TOP_TAG_LIMIT = 500
 FOCUSED_TAGS = frozenset({"投资", "理财", "股票", "基金"})
-TOPIC_GROUP_EXCLUDED_NODES = frozenset({"promotions", "cosub", "free", "deals", "tuan"})
+TOPIC_GROUP_EXCLUDED_NODES = GROUP_EXCLUDED_NODES
 
 
 def canonical_tag(tag: str, synonyms: dict[str, str]) -> str:

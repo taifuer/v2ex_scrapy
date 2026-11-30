@@ -159,6 +159,14 @@ class V2exParserTest(unittest.TestCase):
         self.assertGreater(member.create_at, 0)
         self.assertEqual(member.social_link, [{"Website": "https://example.com"}])
 
+    def test_member_login_or_mismatched_identity_is_not_a_404_placeholder(self):
+        response = fixture_response("member_standard.html", "https://www.v2ex.com/member/alice")
+        self.assertEqual(next(parse_member(response, expected_name="Alice", expected_uid=123456)).username, "alice")
+        for page, identity in ((response, {"expected_uid": 1}), (response, {"expected_name": "bob"}),
+                               (response.replace(body=b"<h1>Sign in</h1>"), {"expected_uid": 123456})):
+            with self.subTest(identity=identity), self.assertRaises(ValueError):
+                list(parse_member(page, **identity))
+
     def test_supplements_use_their_own_exact_timestamp(self):
         response = fixture_response(
             "topic_supplements.html", "https://www.v2ex.com/t/123"

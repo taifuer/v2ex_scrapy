@@ -34,11 +34,23 @@ class TitleKeywordQualityTest(unittest.TestCase):
         tokens = self.tokenizer.tokenize(
             "ＧＰＴ－４、模型上下文协议与向量数据库、创业板与科创板"
         )
+        self.assertTrue({"GPT-4", "模型上下文协议", "向量数据库", "创业板", "科创板"} <= tokens)
 
-        self.assertTrue(
-            {"GPT-4", "模型上下文协议", "向量数据库", "创业板", "科创板"}
-            <= tokens
-        )
+    def test_domain_and_calendar_boundaries_and_model_context(self):
+        tokenize = self.tokenizer.tokenize
+        self.assertNotIn(".NET", tokenize("VPS.net php.net 263.net Css9.Net"))
+        self.assertIn(".NET", tokenize("使用 .NET 开发"))
+        self.assertIn("ASP.NET", tokenize("ASP.NET Core 开发"))
+        self.assertNotIn("双十一", tokenize("双十二优惠与双十节"))
+        self.assertIn("双十二", tokenize("双十二优惠"))
+        self.assertIn("双十一", tokenize("双11优惠"))
+        self.assertIn("GPT", tokenize("GPT-4o 和 MBR 分区问题"))
+        self.assertNotIn("GPT", tokenize("GPT 和 MBR 分区"))
+
+    def test_unrepresented_annotation_types_are_not_scored(self):
+        base = {"title": "AI", "id": "fixture", "category": "test"}
+        self.assertIsNone(evaluate([{**base, "expected": ["AI"]}], self.tokenizer)["constraint_pass_rate"])
+        self.assertIsNone(evaluate([{**base, "required": ["AI"]}], self.tokenizer)["precision"])
 
     def test_life_keywords_and_synonyms_are_recognized(self):
         cases = [

@@ -49,6 +49,13 @@ class FetchCompletionTest(unittest.TestCase):
         self.assertGreater(self.state().completed_at, 0)
         self.assertEqual(self.state().verified_at, 0)
 
+    def test_duplicate_callbacks_do_not_erase_or_redate_persisted_page(self):
+        attempt = self.plan([1], 1)
+        for success, timestamp in ((True, 110), (False, 120), (True, 130)):
+            finish_page(self.db.session, 42, 1, attempt, success=success, now=timestamp)
+            self.db.session.commit()
+        self.assertEqual((self.state().completed_at, self.state().verified_at), (110, 110))
+
     def test_stale_response_cannot_complete_new_attempt(self):
         old = self.plan([1], 1)
         current = self.plan([1], 1)
@@ -69,6 +76,27 @@ class FetchCompletionTest(unittest.TestCase):
         middleware.process_response(request, HtmlResponse(request.url, status=500, request=request), SimpleNamespace(logger=Mock()))
         self.assertEqual(middleware.error_count, 1)
         self.assertEqual(self.state().completed_at, 0)
+
+    def test_http_retries_and_invalid_html_preserve_verified_pages(self):
+        attempt = self.plan([1], 1)
+        finish_page(self.db.session, 42, 1, attempt, success=True, now=120)
+        self.db.session.commit()
+        middleware = SaveHttpStatusToDBMiddleware.__new__(SaveHttpStatusToDBMiddleware)
+        middleware.db = self.db
+        middleware.run_id = None
+        middleware.pending = middleware.response_count = middleware.error_count = 0
+        spider = CommonSpider.__new__(CommonSpider)
+        spider.db, spider.logger = self.db, Mock()
+        request = Request("https://www.v2ex.com/t/42", callback=spider.parse_topic, cb_kwargs={"topic_id": 42})
+        for status in (429, 403, 302, 500, 200):
+            response = HtmlResponse(request.url, request=request, status=status, body=b"<html>login</html>", encoding="utf-8")
+            middleware.process_response(request, response, spider)
+            self.assertNotIn(ATTEMPT_META, request.meta)
+        with self.assertRaises(ValueError):
+            list(spider.parse_topic(response, 42))
+        middleware.spider_error(Mock(), response, spider)
+        self.assertEqual((self.state().attempt, self.state().completed_at, self.state().verified_at), (attempt, 120, 120))
+        self.assertFalse(self.db.topic_needs_completion(42))
 
     def test_pipeline_marker_waits_for_successful_commits(self):
         attempt = self.plan([1], 1)

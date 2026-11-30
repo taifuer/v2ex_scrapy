@@ -385,7 +385,8 @@ test("loads the complete-history scale distribution on demand without votes", as
     "话题",
     "节点",
   ])
-  await expect(view.locator(".distribution-scope-note")).toContainText("柱顶同时显示数量和占比")
+  await expect(view.locator(".distribution-scope-note")).toContainText("柱顶显示数量和占比")
+  await expect(view.locator(".distribution-scope-note")).toContainText("评论感谢分布和成员获感谢榜排除异常账号")
   await expect(view.getByRole("heading", { name: "帖子互动分布", exact: true })).toBeVisible()
   await expect(view.getByRole("heading", { name: "评论感谢分布", exact: true })).toBeVisible()
   await expect(view.getByRole("heading", { name: "话题与节点分布", exact: true })).toBeVisible()
@@ -1199,7 +1200,7 @@ test("loads global entity indexes only when search opens", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" })
   expect(indexRequests).toEqual([])
   await page.getByRole("button", { name: "全局搜索", exact: true }).click()
-  await expect(page.getByRole("group", { name: "近期热点" })).toBeVisible()
+  await expect(page.getByRole("listbox", { name: "近期热点" })).toBeVisible()
   await expect(page.getByRole("group", { name: "近期热门话题" })).toHaveCount(0)
   await expect(page.locator(".global-search-suggestions section button")).toHaveCount(10)
   await expect(page.getByRole("button", { name: "查看所有收录话题、关键词和节点", exact: true })).toBeVisible()
@@ -1220,8 +1221,8 @@ test("loads global entity indexes only when search opens", async ({ page }) => {
   }
   await page.getByRole("combobox", { name: "搜索看板数据" }).fill("loving29cn")
   await expect.poll(() => new Set(indexRequests).size).toBe(5)
-  await expect(page.locator(".global-search-results > button")).toHaveCount(1)
-  await page.locator(".global-search-results > button").click()
+  await expect(page.getByRole("dialog").getByRole("option")).toHaveCount(1)
+  await page.getByRole("dialog").getByRole("option").click()
   await expect(page.getByRole("heading", { name: "成员详情：loving29cn", exact: true })).toBeVisible({ timeout: 10_000 })
   await expect(page).toHaveURL(/tab=community.*community=member-detail.*member=loving29cn/)
 })
@@ -1233,7 +1234,7 @@ test("supports keyboard search and restores focus", async ({ page }) => {
   await page.keyboard.press("Control+K")
   await expect(page.getByRole("dialog", { name: "搜索看板" })).toBeVisible()
   await expect(page.getByRole("combobox", { name: "搜索看板数据" })).toBeFocused()
-  await expect(page.getByRole("group", { name: "近期热点" })).toBeVisible()
+  await expect(page.getByRole("listbox", { name: "近期热点" })).toBeVisible()
 
   const close = page.getByRole("button", { name: "关闭全局搜索" })
   await close.focus()
@@ -1253,7 +1254,7 @@ test("opens stable searchable keywords that are not forced into period rankings"
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await page.getByRole("button", { name: "全局搜索", exact: true }).click()
   await page.getByRole("combobox", { name: "搜索看板数据" }).fill("Nginx")
-  const result = page.locator(".global-search-results > button").filter({ hasText: "Nginx" }).filter({ hasText: "标题关键词" })
+  const result = page.getByRole("dialog").getByRole("option").filter({ hasText: "Nginx" }).filter({ hasText: "标题关键词" })
   await expect(result).toHaveCount(1)
   await result.click()
   await expect(page.getByRole("heading", { name: "标题关键词详情：Nginx", exact: true })).toBeVisible()

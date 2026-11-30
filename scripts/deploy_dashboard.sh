@@ -29,12 +29,14 @@ fi
 "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_publication.py" \
   --public-dir "$DASHBOARD/public" --for-deploy
 
-previous_container="$("${COMPOSE[@]}" ps -q dashboard 2>/dev/null || true)"
+previous_container="$("${COMPOSE[@]}" ps -a -q dashboard 2>/dev/null || true)"
 previous_image=""
+previous_release=""
 if [[ -n "$previous_container" ]]; then
   previous_image="$(docker inspect --format '{{.Image}}' "$previous_container" 2>/dev/null || true)"
   if [[ -n "$previous_image" ]]; then
     docker image tag "$previous_image" v2ex-dashboard:rollback
+    previous_release="$(curl --fail --silent --max-time 3 "${HEALTH_URL%/}/assets/app-release.json" || true)"
   fi
 fi
 
@@ -43,30 +45,34 @@ if [[ ! -d node_modules || package-lock.json -nt node_modules/.package-lock.json
 fi
 
 npm run build
+npm run test:budget
 "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_dashboard_release.py" \
   --dist "$DASHBOARD/dist"
 "${COMPOSE[@]}" build
-"${COMPOSE[@]}" up -d --force-recreate
 
-detail_file="$(find "$DASHBOARD/dist" -maxdepth 1 -type f -name 'dynamic-tag-details-*.json' -printf '%f\n' | sort | head -n 1)"
+detail_file="$(find "$DASHBOARD/dist" -maxdepth 1 -type f -name 'dynamic-tag-details-*.json' -printf '%f\n' -quit)"
 
 dashboard_ready() {
-  curl --fail --silent "$HEALTH_URL" >/dev/null 2>&1 \
-    && curl --fail --silent "${HEALTH_URL%/}/dynamic-manifest.json" >/dev/null 2>&1 \
-    && { [[ -z "$detail_file" ]] || curl --fail --silent "${HEALTH_URL%/}/$detail_file" >/dev/null 2>&1; }
+  curl --fail --silent --max-time 3 "$HEALTH_URL" >/dev/null 2>&1 \
+    && curl --fail --silent --max-time 3 "${HEALTH_URL%/}/dynamic-manifest.json" >/dev/null 2>&1 \
+    && { [[ -z "$1" ]] || curl --fail --silent --max-time 3 "${HEALTH_URL%/}/$1" >/dev/null; } \
+    && { [[ -z "$2" ]] || [[ "$(curl --fail --silent --max-time 3 "${HEALTH_URL%/}/assets/app-release.json")" == "$2" ]]; }
 }
 
-for attempt in {1..30}; do
-  if dashboard_ready; then
-    container_id="$("${COMPOSE[@]}" ps -q dashboard)"
-    image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
-    printf 'Dashboard is ready: %s\nCommit tag: %s\nContainer: %s\nImage: %s\n' "$HEALTH_URL" "$DASHBOARD_IMAGE_TAG" "$container_id" "$image_id"
-    exit 0
-  fi
-  sleep 1
-done
+if "${COMPOSE[@]}" up -d --force-recreate; then
+  release="$(<"$DASHBOARD/dist/assets/app-release.json")"
+  for attempt in {1..30}; do
+    if dashboard_ready "$detail_file" "$release"; then
+      container_id="$("${COMPOSE[@]}" ps -q dashboard)"
+      image_id="$(docker inspect --format '{{.Image}}' "$container_id")"
+      printf 'Dashboard is ready: %s\nCommit tag: %s\nContainer: %s\nImage: %s\n' "$HEALTH_URL" "$DASHBOARD_IMAGE_TAG" "$container_id" "$image_id"
+      exit 0
+    fi
+    sleep 1
+  done
+fi
 
-"${COMPOSE[@]}" ps
+"${COMPOSE[@]}" ps || true
 "${COMPOSE[@]}" logs --tail 80 dashboard || true
 printf 'Dashboard health check failed: %s\n' "$HEALTH_URL" >&2
 
@@ -74,7 +80,7 @@ if [[ -n "$previous_image" ]]; then
   printf 'Restoring previous dashboard image: %s\n' "$previous_image" >&2
   DASHBOARD_IMAGE_TAG=rollback "${COMPOSE[@]}" up -d --force-recreate --no-build
   for attempt in {1..20}; do
-    if dashboard_ready; then
+    if dashboard_ready "" "$previous_release"; then
       printf 'Previous dashboard image restored successfully.\n' >&2
       exit 1
     fi

@@ -2,17 +2,36 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.backfill_missing_topics import (
     find_comment_issue_ids,
     find_interaction_issue_ids,
     find_quality_issue_ids,
     ids_to_ranges,
+    read_comment_backfill_state,
     summarize_comment_backfill,
 )
 
 
 class BackfillMissingTopicsTest(unittest.TestCase):
+    def test_large_comment_backfill_respects_sqlite_bind_limit(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.executescript("""
+            CREATE TABLE topic (id INTEGER PRIMARY KEY, reply_count INTEGER);
+            CREATE TABLE comment (id INTEGER PRIMARY KEY, topic_id INTEGER);
+            CREATE TABLE topic_fetch_state (topic_id INTEGER PRIMARY KEY, last_status_code INTEGER, last_fetched_at INTEGER);
+        """)
+        ids = list(range(1, 1202))
+        conn.executemany("INSERT INTO topic VALUES (?, 1)", [(topic_id,) for topic_id in ids])
+        if hasattr(conn, "setlimit"):
+            conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 500)
+        with patch("scripts.backfill_missing_topics.sqlite3.connect", return_value=conn):
+            rows = read_comment_backfill_state(Path("source.sqlite"), ids)
+        self.assertEqual(set(rows), set(ids))
+        self.assertEqual(rows[1201], {"expected": 1, "actual": 0, "status_code": None, "fetched_at": None})
+
     def test_ids_to_ranges_collapses_consecutive_ids(self):
         self.assertEqual(
             ids_to_ranges([1, 2, 3, 6, 8, 9]),

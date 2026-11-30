@@ -26,7 +26,7 @@ from analysis.builders.stage_hotspots import build_stage_hotspots
 from analysis.build_analytics import (
     build_scale_distribution,
     build_entity_comment_heaps,
-    build_monthly_comment_heaps,
+    build_period_comment_heaps,
     canonical_tag,
     build_member_comment_heaps,
     build_member_profile_candidates,
@@ -67,6 +67,32 @@ from analysis.build_analytics import (
 
 
 class AnalysisBuildTest(unittest.TestCase):
+    def test_annual_comparison_uses_identical_months_and_distinct_users(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("CREATE TABLE topic(author,create_at,clicks); CREATE TABLE comment(commenter,create_at);")
+        periods = ["2024-01","2024-02","2024-03","2025-01","2025-03","2025-04"]
+        for period, name in zip(periods, ["a","excluded-month","a","b","c","preview"]):
+            at = period_end_timestamp(period) - 1
+            db.execute("INSERT INTO topic VALUES (?,?,1)", (name, at))
+            db.execute("INSERT INTO comment VALUES (?,?)", (name, at))
+        db.execute("INSERT INTO topic VALUES ('invalid',?,-1)", (period_end_timestamp("2025-01")-1,))
+        result = analytics_builder.build_annual_activity(db, "2025-03", periods)
+        for metric in ("authors", "commenters"):
+            self.assertEqual(result["2025"][metric], [2, 1, 1])
+            self.assertEqual(result["2024"][metric], [2, None, None])
+        ranks, concentration = build_member_ranking_data(db, default_end_period="2025-03", preview_end_period="2025-04")
+        db.execute("INSERT INTO comment VALUES ('late',?)", (period_end_timestamp("2025-04"),))
+        self.assertEqual((ranks, concentration),
+            build_member_ranking_data(db, default_end_period="2025-03", preview_end_period="2025-04"))
+
+    def test_trade_nodes_are_excluded_from_both_group_classifiers(self):
+        from analysis.content_hotspots import GROUP_EXCLUDED_NODES
+        for node in ("all4all", "exchange", "cosub", "tuan", "free", "promotions", "deals"):
+            self.assertIn(node, GROUP_EXCLUDED_NODES)
+            self.assertFalse(matches_topic_group(node, {"Apple"}, {"topics": ["Apple"]}))
+        self.assertTrue(matches_topic_group("mac", {"Apple"}, {"topics": ["Apple"]}))
+
     def test_stage_hotspots_find_stable_monthly_and_annual_turning_points(self):
         monthly_totals = {
             f"{year}-{month:02d}": 1_000
@@ -148,7 +174,10 @@ class AnalysisBuildTest(unittest.TestCase):
         self.assertEqual(result["post_metrics"]["clicks"]["rows"][-1]["threshold"], 5_000)
         self.assertEqual(result["comment_thanks"]["rows"][0]["threshold"], 200)
         self.assertEqual(result["comment_thanks"]["rows"][-1]["threshold"], 5)
-        self.assertEqual(result["comment_thanks"]["rows"][-1]["count"], 2)
+        self.assertEqual(result["metadata"]["counts"]["comments"], 2)
+        self.assertEqual(result["comment_thanks"]["observed_count"], 1)
+        self.assertEqual(result["comment_thanks"]["maximum"], 10)
+        self.assertEqual(result["comment_thanks"]["rows"][-1]["count"], 1)
         self.assertEqual(result["entity_metrics"]["topics"]["rows"][-1]["count"], 1)
         self.assertEqual(result["entity_metrics"]["nodes"]["rows"][-1]["count"], 1)
         self.assertEqual(result["member_metrics"]["topics"]["rows"][-1]["threshold"], 5)
@@ -347,10 +376,12 @@ class AnalysisBuildTest(unittest.TestCase):
             """
         )
 
-        heaps = build_monthly_comment_heaps(source, "2026-07")
-
-        self.assertEqual(set(heaps), {"2026-07"})
-        self.assertEqual([item[1] for item in heaps["2026-07"]], [1])
+        with patch("analysis.builders.comments.comment_text", side_effect=lambda text: text) as parse:
+            heaps, annual = build_period_comment_heaps(source, "2026-08", "2026-07")
+        self.assertEqual(set(heaps), {"2026-07", "2026-08"})
+        self.assertEqual([item[1] for item in annual["2026"]], [1])
+        self.assertIs(heaps["2026-07"][0][2], annual["2026"][0][2])
+        self.assertEqual(parse.call_count, 2)
         source.close()
 
     def test_source_complete_through_requires_month_end_or_later_data(self):
@@ -951,7 +982,7 @@ class AnalysisBuildTest(unittest.TestCase):
                     create_at INTEGER
                 );
                 INSERT INTO topic VALUES
-                    (1, 'Python 项目实践', 10, 1704067200),
+                    (1, 'Ｐｙｔｈ&#111;ｎ 项目实践', 10, 1704067200),
                     (2, 'Claude 模型更新', 20, 1704153600);
                 """
             )
@@ -971,6 +1002,12 @@ class AnalysisBuildTest(unittest.TestCase):
             self.assertEqual(summary["updated"], 1)
             self.assertNotIn("Python", json.loads(rows[1]))
             self.assertIn("Claude", json.loads(rows[2]))
+            clean_path = temp_dir / "clean.sqlite"
+            sync_title_token_cache(source_path, analysis_dir, 0, clean_path)
+            with sqlite3.connect(clean_path) as clean:
+                self.assertEqual(rows, dict(clean.execute("SELECT topic_id, tokens FROM title_tokens")))
+            from analysis.content_hotspots import _changed_tokenizer_terms
+            self.assertIsNone(_changed_tokenizer_terms({"normalization": "old"}, {"normalization": "new"}))
 
     def test_focused_topic_tags_do_not_displace_frequent_topics(self):
         totals = {f"tag-{index}": 2000 - index for index in range(600)}

@@ -351,10 +351,9 @@ class SaveHttpStatusToDBMiddleware:
         create_at = int(time.time())
         topic_id = self.topic_request_id(request)
         if topic_id is not None:
-            from v2ex_scrapy.fetch_completion import ATTEMPT_META, begin_attempt
-            request.meta["v2ex_repair_pages"] = self.db.topic_needs_completion(topic_id)
-            request.meta[ATTEMPT_META] = begin_attempt(self.db.session, topic_id, create_at)
-            self.db.record_topic_fetch(topic_id, status_code, create_at, url)
+            # A 200 may still be a sign-in page. The parser records validated success.
+            if status_code != 200:
+                self.db.record_topic_fetch(topic_id, status_code, create_at, url)
             if status_code >= 400 or status_code in {301, 302}:
                 self.error_count += 1
         elif status_code >= 400 or status_code in {301, 302}:
@@ -398,7 +397,13 @@ class SaveHttpStatusToDBMiddleware:
         return True
 
     def spider_error(self, failure, response, spider):
-        if response is not None and self.record_page_failure(response.request):
+        if response is None:
+            return
+        if self.record_page_failure(response.request):
+            self.commit(spider)
+        elif (topic_id := self.topic_request_id(response.request)) is not None:
+            self.db.record_topic_fetch(topic_id, -1, int(time.time()), response.url)
+            self.error_count += 1
             self.commit(spider)
 
     def item_error(self, item, response, spider, failure):

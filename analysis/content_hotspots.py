@@ -13,6 +13,7 @@ from pathlib import Path
 
 import jieba
 from analysis.publication import connect_public_source
+from v2ex_scrapy.analysis_policy import GROUP_EXCLUDED_NODES
 
 try:
     from .builders.stage_hotspots import build_stage_hotspots
@@ -45,10 +46,11 @@ DETAIL_ENTITY_LOW_VOLUME_MIN_COUNT = 10
 DETAIL_ENTITY_LOW_VOLUME_MIN_AUTHORS = 8
 DETAIL_ENTITY_LOW_VOLUME_MIN_NODES = 3
 EXCLUDED_NODES = frozenset({"promotions"})
-GROUP_EXCLUDED_NODES = frozenset({"promotions", "all4all", "exchange", "free", "deals"})
 TOKEN_CACHE_SCHEMA_VERSION = 5
 TOKENIZER_CONTEXT_RULES = {
-    "gpt": "disk-v1",
+    "gpt": "disk-v2",
+    ".net": "standalone-dot-v1",
+    "体脂秤": "scale-v1",
     "agent": "user-agent-v1",
     "prompt": "shell-v1",
     "智能体": "scale-v1",
@@ -77,7 +79,7 @@ URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
 NUMERIC_RE = re.compile(r"[\d\W_]+", re.UNICODE)
 AI_CONTEXT_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:AI|AIGC|LLM|ChatGPT|OpenAI|Claude|Gemini|DeepSeek|GPT[-\s]?[345])"
+    r"(?<![A-Za-z0-9])(?:AI|AIGC|LLM|ChatGPT|OpenAI|Claude|Gemini|DeepSeek|GPT[-\s]?[345](?:o|(?:\.\d+)+)?)"
     r"(?![A-Za-z0-9])|人工智能|大模型|模型|提示词|智能体",
     re.IGNORECASE,
 )
@@ -149,6 +151,15 @@ TITLE_TRANSLATION = str.maketrans(
         "\u2212": "-",
     }
 )
+
+
+def tokenizer_runtime_rules() -> dict:
+    return {
+        "schema_version": TOKEN_CACHE_SCHEMA_VERSION,
+        "engine": f"jieba:{getattr(jieba, '__version__', 'unknown')}",
+        "normalization": "html-unescape+nfkc+dash-v1",
+        "context_rules": TOKENIZER_CONTEXT_RULES,
+    }
 
 
 def normalize_title_text(value: str | None) -> str:
@@ -415,6 +426,10 @@ class TitleTokenizer:
                 candidates = (segment,)
             for candidate in candidates:
                 token = self.canonical(candidate)
+                if token.casefold() == ".net" and match.start() and re.match(
+                    r"[A-Za-z0-9_.-]", cleaned[match.start() - 1]
+                ):
+                    continue
                 if not self.should_drop(token):
                     result.add(token)
         has_ai_context = bool(AI_CONTEXT_RE.search(cleaned))
@@ -456,16 +471,13 @@ class TitleTokenizer:
 
     def config_snapshot(self) -> dict:
         return {
-            "schema_version": TOKEN_CACHE_SCHEMA_VERSION,
-            "engine": f"jieba:{getattr(jieba, '__version__', 'unknown')}",
-            "normalization": "html-unescape+nfkc+dash-v1",
+            **tokenizer_runtime_rules(),
             "stopwords": sorted(self.stopwords),
             "synonyms": dict(sorted(self.synonyms.items())),
             "dictionary": {
                 key: list(value) for key, value in sorted(self.dictionary_entries.items())
             },
             "configured_terms": dict(sorted(self.configured_canonical_terms.items())),
-            "context_rules": TOKENIZER_CONTEXT_RULES,
             "protected_synonym_terms": sorted(self.protected_synonym_terms),
             "supplemental_terms": sorted(self.supplemental_terms, key=str.casefold),
         }
@@ -725,6 +737,7 @@ def _changed_tokenizer_terms(old: dict, new: dict) -> set[str] | None:
     if (
         old.get("schema_version") != new.get("schema_version")
         or old.get("engine") != new.get("engine")
+        or old.get("normalization") != new.get("normalization")
     ):
         return None
 
@@ -783,7 +796,8 @@ def _invalidate_matching_titles(
     min_valid_create_at: int,
 ) -> int:
     needles = sorted(
-        {term.casefold() for term in terms if term.strip()}, key=len, reverse=True
+        {" ".join(normalize_title_text(term).casefold().split()) for term in terms if term.strip()},
+        key=len, reverse=True,
     )
     if not needles:
         return 0
@@ -801,7 +815,7 @@ def _invalidate_matching_titles(
     invalidated = 0
     batch = []
     for topic_id, title in rows:
-        if not pattern.search(title.casefold()):
+        if not pattern.search(" ".join(normalize_title_text(title).casefold().split())):
             continue
         batch.append((topic_id,))
         if len(batch) >= 5000:

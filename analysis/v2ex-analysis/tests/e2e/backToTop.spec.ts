@@ -64,7 +64,7 @@ test("updates visibility after content shrinks without a window resize", async (
   await openDetail(page)
   await page.evaluate(() => scrollTo(0, innerHeight + 50))
   await expect(button(page)).toBeVisible()
-  await page.locator(".dashboard-shell > .view-section").evaluate(element => {
+  await page.locator("#dashboard-view > .view-section").evaluate(element => {
     element.style.height = "120px"
     element.style.overflow = "hidden"
   })
@@ -85,7 +85,7 @@ test("keeps the page-end gap compact across views", async ({ page }, testInfo) =
     await expect(page.locator(ready).first()).toBeVisible()
     await page.locator(".dashboard-footer").scrollIntoViewIfNeeded()
     await expect.poll(() => page.evaluate(() => {
-      const content = document.querySelector(".dashboard-shell > .view-section")!
+      const content = document.querySelector("#dashboard-view > .view-section")!
       const last = content.lastElementChild!.getBoundingClientRect()
       const footer = document.querySelector(".dashboard-footer")!.getBoundingClientRect()
       return Math.round(footer.top - last.bottom)

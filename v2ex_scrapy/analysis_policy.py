@@ -2,6 +2,8 @@
 
 REPRESENTATIVE_COMMENT_MIN_THANKS = 3
 PERIOD_POST_METRIC_MINIMUMS = {"favorite_count": 5, "thank_count": 5}
+GROUP_EXCLUDED_NODES = frozenset({"promotions", "all4all", "exchange", "cosub", "free", "deals", "tuan"})
+EXCLUDED_THANK_USERS = frozenset({"usdc"})
 
 
 def ensure_analysis_indexes(connection) -> None:

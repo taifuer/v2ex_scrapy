@@ -179,6 +179,7 @@ function handleKeydown(event: KeyboardEvent) {
       first?.focus()
     }
   } else if (event.key === "Escape") closeSearch()
+  else if (event.target !== input.value || event.isComposing) return
   else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault()
     const direction = event.key === "ArrowDown" ? 1 : -1
@@ -232,18 +233,18 @@ onBeforeUnmount(() => {
             aria-autocomplete="list"
             aria-haspopup="listbox"
             :aria-expanded="open"
-            aria-controls="global-search-list"
+            :aria-controls="query.trim() || suggestions.length ? 'global-search-list' : undefined"
             :aria-activedescendant="activeDescendant"
             placeholder="搜索话题、标题关键词、节点或成员"
             aria-label="搜索看板数据"
           />
           <LoaderCircle v-if="loading" class="global-search-spinner" :size="18" aria-hidden="true" />
         </label>
-        <div id="global-search-list" class="global-search-results" role="listbox" aria-label="搜索结果">
+        <div class="global-search-results">
           <div v-if="!loading && !query.trim() && suggestions.length" class="global-search-suggestions">
-            <section role="group" aria-label="近期热点">
+            <section>
               <header><h3>近期热点</h3><small>{{ suggestionPeriod }}</small></header>
-              <div>
+              <div id="global-search-list" role="listbox" aria-label="近期热点">
                 <button
                   v-for="result in suggestions"
                   :id="`global-search-option-${suggestionIndex(result)}`"
@@ -262,9 +263,9 @@ onBeforeUnmount(() => {
             <p>按最近 12 个完整月份的相关帖子数排序；仅覆盖看板已收录内容，不是 V2EX 全文搜索。</p>
             <button class="global-search-catalog" type="button" @click="browseCatalog">查看所有收录话题、关键词和节点</button>
           </div>
+          <div v-if="query.trim()" id="global-search-list" class="global-search-matches" role="listbox" aria-label="搜索结果">
           <button
             v-for="(result, index) in results"
-            v-show="query.trim()"
             :id="`global-search-option-${index}`"
             :key="`${result.type}:${result.value}`"
             type="button"
@@ -278,6 +279,7 @@ onBeforeUnmount(() => {
             <span><strong>{{ result.label }}</strong><small>{{ result.meta }}</small></span>
             <em>{{ typeLabels[result.type] }}</em>
           </button>
+          </div>
           <div v-if="loadError" class="global-search-empty global-search-error" role="alert">
             <p>{{ loadError }}</p>
             <button class="global-search-retry" type="button" @click="retryEntities">重新加载</button>

@@ -25,6 +25,7 @@ function sleep(delay: number) {
 }
 
 function versionedPath(path: string) {
+  if (!path.startsWith("/")) path = `${import.meta.env.BASE_URL}${path}`
   if (!/(^|\/)dynamic-[^/?]+\.json(?:$|\?)/.test(path) || path.includes("dynamic-manifest.json")) return path
   const separator = path.includes("?") ? "&" : "?"
   return `${path}${separator}v=${encodeURIComponent(__ANALYTICS_VERSION__)}`
@@ -35,6 +36,7 @@ async function requestJson<T>(path: string, options: JsonRequestOptions): Promis
   let lastError: unknown
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    options.signal?.throwIfAborted()
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), options.timeout ?? 15000)
     const abort = () => controller.abort()
@@ -67,7 +69,7 @@ export function getJson<T = any>(path: string, options: JsonRequestOptions = {})
   const cached = responseCache.get(path)
   if (cached) return cached as Promise<T>
   const request = requestJson<T>(path, options).catch((error) => {
-    responseCache.delete(path)
+    if (responseCache.get(path) === request) responseCache.delete(path)
     throw error
   })
   responseCache.set(path, request)

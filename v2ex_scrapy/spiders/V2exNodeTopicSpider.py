@@ -6,10 +6,10 @@ from scrapy.exceptions import CloseSpider
 
 from v2ex_scrapy.browser_request import DEFAULT_HTML_HOST, html_base_url
 from v2ex_scrapy.items import TopicItem
-from v2ex_scrapy.spiders.CommonSpider import CommonSpider
+from v2ex_scrapy.spiders.CommonSpider import CommonSpider, TopicCallbacks
 
 
-class V2exNodeTopicSpider(scrapy.Spider):
+class V2exNodeTopicSpider(TopicCallbacks, scrapy.Spider):
     name = "v2ex-node"
 
     UPDATE_TOPIC_WHEN_REPLY_CHANGE = True
@@ -22,7 +22,8 @@ class V2exNodeTopicSpider(scrapy.Spider):
         super().__init__(*args, **kwargs)
         self.node = node
         self.common_spider = CommonSpider(
-            self.logger, update_comment=self.UPDATE_COMMENT
+            self.logger, update_comment=self.UPDATE_COMMENT, parse_comment_callback=self.parse_comment,
+            parse_member_callback=self.parse_member, member_errback=self.member_err,
         )
         self.db = self.common_spider.db
         self.pending_pages: set[int] = set()
@@ -124,8 +125,9 @@ class V2exNodeTopicSpider(scrapy.Spider):
             if self.topic_needs_refresh(topic_id, reply_count):
                 yield scrapy.Request(
                     url=f"{self.base_url}/t/{topic_id}",
-                    callback=self.common_spider.parse_topic,
-                    errback=self.common_spider.parse_topic_err,
+                    callback=self.parse_topic,
+                    errback=self.parse_topic_err,
+                    meta={"dont_redirect": True, "handle_httpstatus_list": [301, 302]},
                     cb_kwargs={"topic_id": topic_id},
                 )
 

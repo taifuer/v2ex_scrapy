@@ -20,6 +20,7 @@ from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 from parsel import Selector
 from scrapy.http import HtmlResponse
@@ -28,9 +29,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from v2ex_scrapy.settings import USER_AGENT
 from v2ex_scrapy.browser_request import (
-    DEFAULT_HTML_HOST, BrowserRequestError, html_base_url, load_browser_request, same_html_origin,
+    DEFAULT_HTML_HOST, DEFAULT_USER_AGENT, BrowserRequestError, html_base_url, load_browser_request, same_html_origin,
 )
 from v2ex_scrapy.v2ex_parser import parse_topic
 
@@ -99,7 +99,7 @@ class V2EXProbeClient:
         self.delay = max(0.0, delay)
         self.timeout = max(1.0, timeout)
         self.headers = dict(headers) if headers is not None else {
-            "User-Agent": USER_AGENT,
+            "User-Agent": os.environ.get("V2EX_USER_AGENT") or DEFAULT_USER_AGENT,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             "From": "taifu@taifua.com",
@@ -379,6 +379,10 @@ def atomic_write_json(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
+def new_job_dir(state_dir: Path) -> str:
+    return str(state_dir / f"scrapy-{uuid4().hex}")
+
+
 def load_plan(path: Path) -> dict:
     if not path.exists():
         raise SystemExit(f"Crawl plan not found: {path}")
@@ -437,9 +441,9 @@ def scrapy_command(plan: dict, args) -> list[str]:
         f"CONCURRENT_REQUESTS_PER_DOMAIN={args.concurrency}",
         "-s",
         f"DOWNLOAD_DELAY={args.delay}",
-        "-s",
-        f"AUTOTHROTTLE_ENABLED={'true' if args.auto_throttle else 'false'}",
     ]
+    if args.auto_throttle is not None:
+        command.extend(["-s", f"AUTOTHROTTLE_ENABLED={'true' if args.auto_throttle else 'false'}"])
     return command
 
 
@@ -752,7 +756,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--delay", type=float, default=1.0)
     parser.add_argument("--probe-delay", type=float, default=1.0)
     parser.add_argument("--probe-timeout", type=float, default=30.0)
-    parser.add_argument("--auto-throttle", action="store_true")
+    parser.add_argument("--auto-throttle", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--no-members", action="store_true")
     parser.add_argument("--foreground", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -850,7 +854,7 @@ def main() -> None:
             "baseline": baseline,
             "created_at": created_at,
             "crawl_purpose": purpose,
-            "job_dir": str(state_dir / "scrapy"),
+            "job_dir": new_job_dir(state_dir),
             "unit": f"v2ex-crawl-through-{args.through.strftime('%Y%m%d')}-{created_at}",
         }
         atomic_write_json(plan_path, plan)

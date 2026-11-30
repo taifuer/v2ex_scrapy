@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue"
+import { navigateSubtabs } from "./subtabKeys"
 
 type SubtabItem = { id: string; label: string }
 
@@ -23,12 +24,15 @@ watch(() => props.active, revealActive, { immediate: true })
 </script>
 
 <template>
-  <nav ref="nav" class="subtab-list" :aria-label="label" role="tablist">
+  <nav ref="nav" class="subtab-list" :aria-label="label" role="tablist" @keydown="navigateSubtabs">
     <button
       v-for="item in items"
       :key="item.id"
       type="button"
       role="tab"
+      :id="`subtab-${item.id}`"
+      aria-controls="dashboard-view"
+      :tabindex="active === item.id ? 0 : -1"
       :class="{ active: active === item.id }"
       :aria-selected="active === item.id"
       @click="emit('select', item.id)"

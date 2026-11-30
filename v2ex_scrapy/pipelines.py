@@ -159,6 +159,14 @@ class TutorialScrapyPipeline:
     def process_members(self, items: list[MemberItem]):
         try:
             for item in items:
+                if not item.username:
+                    if item.uid > 0 and self.db.session.query(MemberItem.uid).filter_by(uid=item.uid).first() is None:
+                        self.db.session.add(item)
+                    continue
+                if item.uid > 0:
+                    placeholder = self.db.session.get(MemberItem, (item.uid, ""))
+                    if placeholder is not None:
+                        self.db.session.delete(placeholder)
                 e = (
                     self.db.session.query(MemberItem)
                     .where(MemberItem.username == item.username)

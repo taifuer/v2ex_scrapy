@@ -5,7 +5,7 @@ from datetime import datetime
 
 from v2ex_scrapy.change_tracking import MIN_TRACKED_CREATE_AT
 
-from .common import LOCAL_TIMEZONE, previous_period
+from .common import LOCAL_TIMEZONE, previous_period, period_end_timestamp
 
 
 MEMBER_RANKING_LIMIT = 10
@@ -16,6 +16,7 @@ def build_member_ranking_data(
     source: sqlite3.Connection,
     limit: int = MEMBER_RANKING_LIMIT,
     default_end_period: str | None = None,
+    preview_end_period: str | None = None,
 ) -> tuple[list[list], list[list]]:
     if source.execute("PRAGMA temp_store").fetchone()[0] != 1:
         source.execute("PRAGMA temp_store = FILE")
@@ -36,6 +37,7 @@ def build_member_ranking_data(
                COUNT(*) AS comment_count
         FROM comment
         WHERE create_at >= {MIN_TRACKED_CREATE_AT} AND commenter != ''
+          {f'AND create_at < {period_end_timestamp(preview_end_period)}' if preview_end_period else ''}
         GROUP BY 1, 2;
         """
     )

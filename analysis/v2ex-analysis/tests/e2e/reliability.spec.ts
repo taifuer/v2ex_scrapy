@@ -1,5 +1,57 @@
 import { expect, test } from "@playwright/test"
 
+test("a late engagement error cannot replace the cached overview", async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let responses = 0
+  await page.route("**/dynamic-engagement.json*", async route => {
+    await held
+    await route.fulfill({ status: 503, body: "offline" })
+    responses++
+  })
+  await page.goto("/")
+  const chart = page.locator("#overview-trend canvas").first()
+  await expect(chart).toBeVisible()
+  const nav = page.getByRole("navigation", { name: "分析视图" })
+  const started = page.waitForRequest("**/dynamic-engagement.json*")
+  await nav.getByRole("button", { name: "互动" }).click()
+  await started
+  try {
+    await nav.getByRole("button", { name: "概览" }).click()
+    await expect(chart).toBeVisible()
+  } finally { release() }
+  await expect.poll(() => responses).toBe(2)
+  await page.waitForLoadState("networkidle")
+  await expect(chart).toBeVisible()
+  await expect(page.getByRole("button", { name: "刷新", exact: true })).toHaveCount(0)
+})
+
+test("catalog and close buttons retain their native Enter action in search", async ({ page }) => {
+  await page.goto("/")
+  const open = page.getByRole("button", { name: "全局搜索", exact: true })
+  await open.click()
+  await expect(page.getByRole("dialog").getByRole("option").first()).toBeVisible()
+  await page.getByRole("button", { name: "关闭全局搜索" }).press("Enter")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  expect(new URL(page.url()).searchParams.get("tag")).toBeNull()
+  await open.click()
+  await page.getByRole("button", { name: "查看所有收录话题、关键词和节点" }).press("Enter")
+  await expect(page).toHaveURL(/about=catalog/)
+  await expect(page.getByRole("main").getByRole("navigation", { name: "分析视图" })).toHaveCount(0)
+})
+
+test("keyboard navigation selects and labels the corresponding dashboard panel", async ({ page }) => {
+  await page.goto("/?tab=content")
+  const first = page.getByRole("tab", { name: "话题演变" })
+  await first.press("ArrowRight")
+  const detail = page.getByRole("tab", { name: "话题详情" })
+  await expect(detail).toBeFocused()
+  await expect(page.getByRole("tabpanel", { name: "话题详情" })).toBeVisible()
+  await detail.press("Home")
+  await expect(first).toBeFocused()
+  await expect(first).toHaveAttribute("aria-selected", "true")
+})
+
 for (const [view, period, failedPeriod] of [
   ["month", "2025-09", "2025-09"], ["month", "2025-09", "2024-09"],
   ["year", "2025", "2025"], ["year", "2025", "2024"],

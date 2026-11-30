@@ -49,7 +49,7 @@ V2EX_COOKIES_FILE=/root/.v2 \
 .venv/bin/python scripts/run_incremental_crawl.py report --through 2026-08-20
 ```
 
-默认单并发、1 秒间隔。需要提高并发时显式传入 `--concurrency`，出现 403、429 或持续超时后恢复单并发。报告仍有失败项时，不复用原 JOBDIR，按清单强制刷新：
+默认单并发、1 秒间隔，并继承 Scrapy 的自动限速设置。恢复任务沿用计划中的 JOBDIR；`--refresh-plan` 总是建立新的去重目录，不会跳过旧计划中已请求过的帖子。需要提高并发时显式传入 `--concurrency`，出现 403、429 或持续超时后恢复单并发。报告仍有失败项时，不复用原 JOBDIR，按清单强制刷新：
 
 ```bash
 V2EX_COOKIES_FILE=/root/.v2 \
@@ -157,6 +157,8 @@ API 尚未替换现有网页抓取。接入前必须实测原始话题、浏览�
 
 `--representative-only` 是重建话题详情和按期代表帖的兼容入口。同步 V2EX 官方节点中文名称运行 `.venv/bin/python scripts/update_node_labels.py`。
 
+`--content-hotspots-only` 会刷新依赖分词的观察、话题详情、节点详情、成员详情和代表评论。调整跨板块排除规则等公共统计口径时，应使用 `--if-changed` 重建整套产物。
+
 HTML 数据演示的统计与案例由 `analysis/builders/presentation.py` 组织。调整演示后运行 `--observations-only` 即可更新，复用现有聚合数据并按主键读取精选帖子，不需要全量重建或重新分词。演示链接中的 `slide` 指定页面，例如 `?tab=observations&observation=presentation&slide=housing`；未收录的页码会回到开场。
 
 标题关键词规则修改后先运行回归和候选审计：
@@ -174,6 +176,8 @@ HTML 数据演示的统计与案例由 `analysis/builders/presentation.py` 组�
 ```
 
 ## 前端与验证
+
+正式站点使用根路径和查询参数导航。自定义 Nginx 配置应让不存在的资源返回 404，`/assets/app-release.json` 不缓存，`/dynamic-manifest.json` 每次重新验证。只上传 dist 不会覆盖服务器自定义 Nginx 配置；同步上述规则时应保留服务器专用配置。
 
 ```bash
 cd analysis/v2ex-analysis
@@ -222,7 +226,7 @@ GitHub Release 仅发布代码，不提供分析数据下载。首次运行需�
 
 远程脚本在本地构建并检查预算；上传前强制执行 `verify_dashboard_release.py`，校验源数据版本、质量回归、已知未完成分页、实际 `dist` 的跨分片契约及公开排除规则。`--skip-build` 也不能跳过校验。校验需要本地源数据库，服务器仍只接收静态产物，不上传数据库或审计记录。
 
-校验通过后上传带 SHA-256 的归档，原子替换目录、重建容器并执行健康检查；失败时恢复上一版本。服务器专用统计与 CSP 配置不会进入仓库或被静态产物覆盖。可单独执行 `.venv/bin/python scripts/verify_dashboard_release.py --dist analysis/v2ex-analysis/dist` 检查产物，不访问服务器。
+校验通过后，每次发布使用独立的临时上传目录；取得部署锁并校验 SHA-256 后才替换线上目录。只上传 `dist`，本地临时包用完自动移除。新容器和回滚容器都要返回对应版本的发布标识，并能读取数据分片，才算健康。服务器专用统计与 CSP 配置不被静态产物覆盖。可单独执行 `.venv/bin/python scripts/verify_dashboard_release.py --dist analysis/v2ex-analysis/dist` 检查产物，不访问服务器。
 
 ## 公开展示更正与移除
 

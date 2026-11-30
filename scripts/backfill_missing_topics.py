@@ -116,10 +116,12 @@ def read_comment_backfill_state(
 ) -> dict[int, dict[str, int | None]]:
     if not topic_ids:
         return {}
-    placeholders = ",".join("?" for _ in topic_ids)
-    with sqlite3.connect(database) as conn:
-        rows = conn.execute(
-            f"""
+    with sqlite3.connect(database, timeout=60) as conn:
+        rows = []
+        for start in range(0, len(topic_ids), 500):
+            batch = topic_ids[start:start + 500]
+            rows.extend(conn.execute(
+                f"""
             SELECT topic.id,
                    topic.reply_count,
                    COUNT(comment.id),
@@ -129,11 +131,11 @@ def read_comment_backfill_state(
             LEFT JOIN comment ON comment.topic_id = topic.id
             LEFT JOIN topic_fetch_state
               ON topic_fetch_state.topic_id = topic.id
-            WHERE topic.id IN ({placeholders})
+            WHERE topic.id IN ({','.join('?' for _ in batch)})
             GROUP BY topic.id
             """,
-            topic_ids,
-        ).fetchall()
+                batch,
+            ))
     return {
         int(topic_id): {
             "expected": int(expected),

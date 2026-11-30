@@ -7,7 +7,6 @@ DASHBOARD="$ROOT/analysis/v2ex-analysis"
 
 "$PYTHON" -m unittest discover -s "$ROOT/tests" -p 'test_*.py'
 "$PYTHON" "$ROOT/scripts/evaluate_title_keywords.py"
-"$PYTHON" "$ROOT/scripts/audit_source_quality.py" --fail-on-regression
 if [[ -f "$ROOT/v2ex.sqlite" ]]; then
   "$PYTHON" "$ROOT/analysis/build_analytics.py" --if-changed
 elif [[ ! -f "$DASHBOARD/public/dynamic-manifest.json" ]]; then
@@ -15,9 +14,15 @@ elif [[ ! -f "$DASHBOARD/public/dynamic-manifest.json" ]]; then
   exit 1
 fi
 "$PYTHON" "$ROOT/scripts/validate_analytics.py"
-"$PYTHON" "$ROOT/scripts/audit_publication.py"
 
 cd "$DASHBOARD"
 npm run build
 npm run test:budget
+node --test scripts/performance-comparison.test.mjs
+if [[ -f "$ROOT/v2ex.sqlite" ]]; then
+  "$PYTHON" "$ROOT/scripts/verify_dashboard_release.py" --dist "$DASHBOARD/dist"
+else
+  "$PYTHON" "$ROOT/scripts/audit_publication.py" --public-dir "$DASHBOARD/dist"
+  printf '%s\n' 'Archive validated for local preview only; deployment requires a verified source database.'
+fi
 npm run test:e2e

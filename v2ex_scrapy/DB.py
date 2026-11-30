@@ -56,8 +56,11 @@ class DB:
         self.session = Session(self.engine)
 
     def close(self):
-        self.session.commit()
-        self.session.close()
+        try:
+            self.session.commit()
+        finally:
+            self.session.close()
+            self.engine.dispose()
 
     def exist(
         self,

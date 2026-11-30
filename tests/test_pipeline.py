@@ -8,6 +8,18 @@ from v2ex_scrapy.pipelines import TutorialScrapyPipeline
 
 
 class PipelineTest(unittest.TestCase):
+    def test_unknown_names_are_independent_uid_placeholders(self):
+        pipeline = TutorialScrapyPipeline.__new__(TutorialScrapyPipeline)
+        pipeline.db = DB(":memory:")
+        self.addCleanup(pipeline.db.close)
+        def member(uid, name=""):
+            return MemberItem(uid=uid, username=name, create_at=0, avatar_url="", social_link=[])
+        pipeline.process_members([member(10), member(11), member(12), member(10)])
+        self.assertEqual(pipeline.db.session.query(MemberItem).count(), 3)
+        pipeline.process_members([member(11, "bob"), member(11)])
+        self.assertEqual({(m.uid, m.username) for m in pipeline.db.session.query(MemberItem)},
+                         {(10, ""), (11, "bob"), (12, "")})
+
     def test_member_refresh_merges_duplicate_placeholder_into_valid_profile(self):
         pipeline = TutorialScrapyPipeline.__new__(TutorialScrapyPipeline)
         pipeline.db = DB(":memory:")

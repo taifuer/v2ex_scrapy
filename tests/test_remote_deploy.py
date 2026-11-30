@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.deploy_dashboard_remote import RETAIN_ASSETS_SCRIPT, build_dashboard, package_dist, validate_arguments
+from scripts.deploy_dashboard_remote import REMOTE_DEPLOY_SCRIPT, RETAIN_ASSETS_SCRIPT, build_dashboard, package_dist, validate_arguments
 
 
 class RemoteDeployTest(unittest.TestCase):
@@ -29,7 +29,7 @@ class RemoteDeployTest(unittest.TestCase):
             (new / "shared.css").write_text("current", encoding="utf-8")
             (new / "app-release.json").write_text("current release", encoding="utf-8")
             (root / "dist" / "assets-current.txt").write_text(
-                "assets/previous.js\nassets/shared.css\nassets/../../secret\nassets/app-release.json\n",
+                "assets/shared.css\nassets/../../secret\nassets/app-release.json\nassets/previous.js",
                 encoding="utf-8",
             )
             subprocess.run(
@@ -73,7 +73,58 @@ class RemoteDeployTest(unittest.TestCase):
             self.assertIn("dist/dynamic-manifest.json", names)
             self.assertIn("dist/assets/app.js", names)
 
+    def test_remote_swap_and_verified_rollback_without_network_or_docker(self):
+        for mode in ("success", "rollback", "unhealthy"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                incoming = root / ".releases/incoming-test"
+                incoming.mkdir(parents=True)
+                tools = root / "bin"
+                tools.mkdir()
+                for dist, version in ((root / "dist", "old"), (root / "build", "new")):
+                    (dist / "assets").mkdir(parents=True)
+                    (dist / "assets/app-release.json").write_text(version)
+                    (dist / "index.html").write_text("index")
+                    (dist / "dynamic-manifest.json").write_text("{}")
+                    (dist / f"dynamic-tag-details-{version}.json").write_text("{}")
+                archive = package_dist(root / "build", incoming / "v2ex-dashboard-dist-new.tar.gz")
+                stubs = {
+                    "docker": """
+                        case " $* " in
+                          *' ps '*) echo fake-container ;;
+                          *' inspect '*) echo fake-image ;;
+                          *' up '*) [ "$MODE" = success ] || [ "$DASHBOARD_IMAGE_TAG" = rollback ] ;;
+                        esac""",
+                    "curl": """
+                        for url do :; done
+                        file=${url#http://localhost/}
+                        if [ "$file" = assets/app-release.json ] && [ "$MODE" = unhealthy ]; then
+                          echo wrong-release
+                        else
+                          cat "$SITE/dist/${file:-index.html}"
+                        fi""",
+                    "sleep": "exit 0",
+                }
+                for name, script in stubs.items():
+                    path = tools / name
+                    path.write_text("#!/bin/sh\n" + script + "\n")
+                    path.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-s", "--", str(root), archive["archive"].name, "new",
+                     "http://localhost/", "", "3", incoming.name],
+                    input=REMOTE_DEPLOY_SCRIPT, text=True, capture_output=True, timeout=15,
+                    env={"PATH": f"{tools}:/usr/bin:/bin", "SITE": str(root), "MODE": mode},
+                )
+                self.assertFalse(incoming.exists())
+                self.assertEqual(result.returncode == 0, mode == "success", result.stderr)
+                self.assertEqual((root / "dist/assets/app-release.json").read_text(), "new" if mode == "success" else "old")
+                if mode != "success":
+                    self.assertIn("restored and healthy" if mode == "rollback" else "could not be verified", result.stderr)
+
     def test_rejects_shell_metacharacters_in_remote_arguments(self):
+        for host, directory in (("-bad", "/srv/dashboard"), ("example.com", "/")):
+            with self.assertRaises(ValueError):
+                validate_arguments(host, directory, "abc123", "")
         validate_arguments(
             "root@example.com",
             "/srv/v2ex-dashboard",

@@ -1,5 +1,7 @@
 import sqlite3
 
+ANALYTICS_SCHEMA_VERSION = 39
+
 
 def create_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(

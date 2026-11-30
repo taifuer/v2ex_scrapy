@@ -7,12 +7,7 @@ from v2ex_scrapy.config import (
     get_int_env,
     get_proxies,
 )
-from v2ex_scrapy.browser_request import DEFAULT_HTML_HOST, html_base_url
-
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-)
+from v2ex_scrapy.browser_request import DEFAULT_HTML_HOST, DEFAULT_USER_AGENT, html_base_url
 
 PROXIES = get_proxies()
 _BROWSER_REQUEST = get_browser_request()

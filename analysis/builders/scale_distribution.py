@@ -5,11 +5,11 @@ from collections import defaultdict
 from datetime import datetime
 
 from v2ex_scrapy.change_tracking import MIN_TRACKED_CREATE_AT
+from v2ex_scrapy.analysis_policy import EXCLUDED_THANK_USERS
 
 from .common import LOCAL_TIMEZONE, month_for, period_end_timestamp, threshold_rows
 
 
-EXCLUDED_THANK_USERS = frozenset({"usdc"})
 SCALE_DISTRIBUTION_THRESHOLDS = {
     "post_favorites": (500, 200, 100, 50, 20, 10, 5),
     "post_thanks": (500, 200, 100, 50, 20, 10, 5),
@@ -87,7 +87,8 @@ def build_scale_distribution(
     comment_thanks = source_metric(
         "comment_thanks", "评论感谢", "comment", "thank_count",
         SCALE_DISTRIBUTION_THRESHOLDS["comment_thanks"],
-        "create_at >= ? AND create_at < ?", topic_params,
+        f"create_at >= ? AND create_at < ? AND LOWER(commenter) NOT IN ({','.join('?' for _ in EXCLUDED_THANK_USERS)})",
+        (*topic_params, *sorted(EXCLUDED_THANK_USERS)),
     )
 
     topic_user_stats = {

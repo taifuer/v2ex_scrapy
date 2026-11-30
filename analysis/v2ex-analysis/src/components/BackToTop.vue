@@ -11,7 +11,7 @@ let layoutObserver: ResizeObserver | undefined
 function updatePosition() {
   frame = 0
   visible.value = window.scrollY > window.innerHeight
-  const content = document.querySelector(".dashboard-shell > .view-section")
+  const content = document.querySelector("#dashboard-view > .view-section")
   const bottom = content?.getBoundingClientRect().bottom
   contentOffset.value = bottom === undefined ? 0 : Math.max(0, window.innerHeight - bottom)
 }

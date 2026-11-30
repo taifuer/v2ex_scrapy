@@ -31,6 +31,7 @@ from scripts.run_incremental_crawl import (  # noqa: E402
     database_snapshot,
     ids_to_ranges,
     matching_crawl_runs,
+    new_job_dir,
     proxy_environment,
     unit_status,
 )
@@ -249,7 +250,7 @@ def month_snapshot(database: Path, window: MonthWindow) -> dict[str, int]:
 
 
 def close_scrapy_command(plan: dict, args) -> list[str]:
-    return [
+    command = [
         str(ROOT / ".venv" / "bin" / "scrapy"),
         "crawl",
         "v2ex",
@@ -269,9 +270,10 @@ def close_scrapy_command(plan: dict, args) -> list[str]:
         f"CONCURRENT_REQUESTS_PER_DOMAIN={args.concurrency}",
         "-s",
         f"DOWNLOAD_DELAY={args.delay}",
-        "-s",
-        f"AUTOTHROTTLE_ENABLED={'true' if args.auto_throttle else 'false'}",
     ]
+    if args.auto_throttle is not None:
+        command.extend(["-s", f"AUTOTHROTTLE_ENABLED={'true' if args.auto_throttle else 'false'}"])
+    return command
 
 
 def close_systemd_command(
@@ -495,7 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--delay", type=float, default=1.0)
     parser.add_argument("--probe-delay", type=float, default=1.0)
     parser.add_argument("--probe-timeout", type=float, default=30.0)
-    parser.add_argument("--auto-throttle", action="store_true")
+    parser.add_argument("--auto-throttle", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--foreground", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--refresh-plan", action="store_true")
@@ -596,7 +598,7 @@ def main() -> None:
             "baseline_database": database_snapshot(database),
             "baseline_month": month_snapshot(database, window),
             "crawl_purpose": purpose,
-            "job_dir": str(state_dir / "scrapy"),
+            "job_dir": new_job_dir(state_dir),
             "unit": f"v2ex-month-close-{window.label.replace('-', '')}{suffix}-{created_at}",
         }
         atomic_write_json(plan_path, plan)

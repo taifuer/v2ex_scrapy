@@ -18,6 +18,7 @@ from v2ex_scrapy.change_tracking import (
     read_change_tracking_state,
 )
 from v2ex_scrapy.analysis_policy import (
+    EXCLUDED_THANK_USERS,
     PERIOD_POST_METRIC_MINIMUMS,
     REPRESENTATIVE_COMMENT_MIN_THANKS,
     ensure_analysis_indexes,
@@ -30,7 +31,7 @@ from analysis.publication import (
 
 if __package__:
     from .builders.evolution import export_evolution_shards
-    from .builders.comments import build_annual_comment_heaps, build_monthly_comment_heaps
+    from .builders.comments import build_period_comment_heaps
     from .builders.presentation import build_presentation
     from .builders.common import (
         BuildProgress,
@@ -52,7 +53,7 @@ if __package__:
         build_member_rank_rows,
         build_member_ranking_data,
     )
-    from .builders.schema import create_schema
+    from .builders.schema import ANALYTICS_SCHEMA_VERSION, create_schema
     from .builders.stage_hotspots import build_stage_hotspots
     from .builders.rankings import (
         ENTITY_REPRESENTATIVE_COMMENT_ACTIVE_MONTH_MIN_TOPICS,
@@ -121,9 +122,10 @@ if __package__:
         content_family_config,
         expand_content_families,
         sync_title_token_cache,
+        tokenizer_runtime_rules,
     )
 else:
-    from builders.comments import build_annual_comment_heaps, build_monthly_comment_heaps
+    from builders.comments import build_period_comment_heaps
     from builders.presentation import build_presentation
     from builders.evolution import export_evolution_shards
     from builders.common import (
@@ -146,7 +148,7 @@ else:
         build_member_rank_rows,
         build_member_ranking_data,
     )
-    from builders.schema import create_schema
+    from builders.schema import ANALYTICS_SCHEMA_VERSION, create_schema
     from builders.stage_hotspots import build_stage_hotspots
     from builders.rankings import (
         ENTITY_REPRESENTATIVE_COMMENT_ACTIVE_MONTH_MIN_TOPICS,
@@ -215,6 +217,7 @@ else:
         content_family_config,
         expand_content_families,
         sync_title_token_cache,
+        tokenizer_runtime_rules,
     )
 
 ANALYSIS_DIR = ROOT / "analysis"
@@ -229,7 +232,6 @@ INTERACTION_POST_METRICS = ("score", "clicks", "favorite_count", "thank_count", 
 COMMENT_RANKING_LIMIT = 500
 FIRST_REPLY_BUCKETS = ("10m", "1h", "6h", "24h", "3d", "7d", "none")
 COMMENT_AGE_BUCKETS = ("10m", "1h", "6h", "24h", "3d", "7d")
-EXCLUDED_THANK_USERS = frozenset({"usdc"})
 EXCLUDED_REPRESENTATIVE_NODES = frozenset({"promotions"})
 MEMBER_PROFILE_LIMIT = 2500
 MEMBER_PROFILE_DEFAULT_MONTHS = 60
@@ -242,7 +244,6 @@ TAG_DETAIL_LIST_LIMIT = 20
 NODE_DETAIL_LIST_LIMIT = 20
 NODE_DETAIL_POST_LIMIT = 100
 NODE_DETAIL_MIN_TOPICS = 50
-ANALYTICS_SCHEMA_VERSION = 38
 SEARCH_SUGGESTION_MONTHS = 12
 SEARCH_SUGGESTION_LIMIT = 5
 SOURCE_STATE_VERSION = 5
@@ -261,7 +262,7 @@ ANALYSIS_CONFIG_FILES = (
     "topic_groups.json",
 )
 _source_state_cache: tuple[tuple[dict[str, int], str, str], dict] | None = None
-_source_tag_canonical_cache: tuple[dict[str, int], dict[str, str]] | None = None
+_source_tag_canonical_cache: tuple[tuple[dict[str, int], str], dict[str, str]] | None = None
 
 
 def load_json(path: Path):
@@ -329,6 +330,10 @@ def source_fingerprint() -> dict[str, int]:
 
 def analysis_config_fingerprint() -> str:
     digest = hashlib.blake2b(digest_size=16)
+    digest.update(json.dumps({
+        "tokenizer": tokenizer_runtime_rules(), "group_exclusions": sorted(TOPIC_GROUP_EXCLUDED_NODES),
+        "thank_exclusions": sorted(EXCLUDED_THANK_USERS),
+    }, sort_keys=True).encode())
     for name in ANALYSIS_CONFIG_FILES:
         digest.update(name.encode("ascii"))
         digest.update((ANALYSIS_DIR / name).read_bytes())
@@ -465,7 +470,7 @@ def source_analysis_state() -> dict:
     return state
 
 
-def write_manifest(component: str, full_build: bool = False):
+def write_manifest(component: str, full_build: bool = False, refreshed: tuple[str, ...] = ()):
     export_evolution_shards(PUBLIC_DIR, write_json)
     manifest_path = PUBLIC_DIR / "dynamic-manifest.json"
     manifest = load_json(manifest_path) if manifest_path.exists() else {
@@ -475,7 +480,7 @@ def write_manifest(component: str, full_build: bool = False):
     generated_at = datetime.now(LOCAL_TIMEZONE).isoformat(timespec="seconds")
     manifest["schema_version"] = ANALYTICS_SCHEMA_VERSION
     manifest["generated_at"] = generated_at
-    manifest["components"][component] = generated_at
+    manifest["components"].update(dict.fromkeys((component, *refreshed), generated_at))
     if full_build:
         manifest["publication_policy"] = load_publication_policy().fingerprint
         manifest["full_build_state"] = source_analysis_state()
@@ -554,7 +559,7 @@ def source_changes_since_full_build() -> set[str] | None:
 
 def source_tag_canonical_map() -> dict[str, str]:
     global _source_tag_canonical_cache
-    fingerprint = source_fingerprint()
+    fingerprint = (source_fingerprint(), load_publication_policy().fingerprint)
     if (
         _source_tag_canonical_cache is not None
         and _source_tag_canonical_cache[0] == fingerprint
@@ -790,7 +795,22 @@ def refresh_period_ranking_content(public_dir: Path | None = None) -> tuple[int,
     return updated_months, updated_years
 
 
-def build_annual_activity(source: sqlite3.Connection, default_end_period: str) -> dict[str, dict]:
+def build_annual_activity(source: sqlite3.Connection, default_end_period: str, periods=None) -> dict[str, dict]:
+    if periods is None:
+        periods = [r[0] for r in source.execute(
+            "SELECT DISTINCT strftime('%Y-%m', create_at, 'unixepoch', '+8 hours') "
+            "FROM topic WHERE clicks >= 0 AND create_at >= ?", (MIN_VALID_CREATE_AT,),
+        )]
+    months = defaultdict(set)
+    for period in periods:
+        if period <= default_end_period:
+            months[period[:4]].add(period[5:])
+    if not months:
+        return {}
+    # A previous year is comparable only when it covers all selected calendar months.
+    calendar = sorted(f"{year}-{m}" for year, selected in months.items() for m in selected)
+    comparable = [p for p in calendar if p[5:] in months.get(str(int(p[:4]) + 1), ())]
+    period_sql = "strftime('%Y-%m', create_at, 'unixepoch', '+8 hours')"
     result: dict[str, dict] = defaultdict(dict)
     for metric, table, member_column in (
         ("authors", "topic", "author"),
@@ -798,18 +818,22 @@ def build_annual_activity(source: sqlite3.Connection, default_end_period: str) -
     ):
         rows = source.execute(
             f"""
-            SELECT strftime('%Y', create_at, 'unixepoch', '+8 hours') AS year,
-                   COUNT(DISTINCT {member_column})
+            SELECT strftime('%Y', create_at, 'unixepoch', '+8 hours'), COUNT(DISTINCT {member_column}),
+                   COUNT(DISTINCT CASE WHEN {period_sql} IN ({','.join('?' for _ in comparable) or 'NULL'})
+                                       THEN {member_column} END)
             FROM {table}
             WHERE create_at >= ? AND {member_column} != ''
-              AND strftime('%Y-%m', create_at, 'unixepoch', '+8 hours') <= ?
+              AND {period_sql} IN ({','.join('?' for _ in calendar)})
+              {"AND clicks >= 0" if table == "topic" else ""}
             GROUP BY 1
             """,
-            (MIN_VALID_CREATE_AT, default_end_period),
+            (*comparable, MIN_VALID_CREATE_AT, *calendar),
         )
-        values = {year: int(value) for year, value in rows}
-        for year, value in values.items():
-            previous = values.get(str(int(year) - 1))
+        values = {year: (value, comparable) for year, value, comparable in rows}
+        for year, selected in months.items():
+            prior_year = str(int(year) - 1)
+            value = values.get(year, (0, 0))[0]
+            previous = values.get(prior_year, (0, 0))[1] if selected <= months.get(prior_year, set()) else None
             result[year][metric] = [value, previous, previous]
     return dict(result)
 
@@ -1638,7 +1662,7 @@ def update_topic_groups():
         write_json(path, payload)
 
     update_observations(write_component=False)
-    write_manifest("topic_groups")
+    write_manifest("topic_groups", refreshed=("observations", "events"))
     print(
         f"Updated topic groups: {len(group_period)} period rows, "
         f"{len(group_topic_period)} group-topic rows"
@@ -1731,6 +1755,7 @@ def build_member_comment_heaps(
     source: sqlite3.Connection,
     candidates: list[str],
     limit: int = MEMBER_PROFILE_COMMENT_LIMIT,
+    cutoff: int | None = None,
 ) -> dict[str, list]:
     if not candidates:
         return {}
@@ -1744,12 +1769,14 @@ def build_member_comment_heaps(
         FROM comment c
         JOIN topic t ON t.id = c.topic_id
         WHERE c.create_at >= ? AND c.thank_count >= ? AND t.clicks >= 0
+          {"AND c.create_at < ?" if cutoff is not None else ""}
           AND c.commenter IN ({placeholders})
           AND LOWER(c.commenter) NOT IN ({excluded_placeholders})
         """,
         (
             MIN_VALID_CREATE_AT,
             REPRESENTATIVE_COMMENT_MIN_THANKS,
+            *((cutoff,) if cutoff is not None else ()),
             *candidates,
             *EXCLUDED_THANK_USERS,
         ),
@@ -2119,10 +2146,11 @@ def update_entity_comments(title_tokens_ready: bool = False, write_component: bo
     )
 
 
-def update_member_profiles():
+def update_member_profiles(title_tokens_ready: bool = False, write_component: bool = True):
     community = load_json(PUBLIC_DIR / "dynamic-community.json")
     overview = load_json(PUBLIC_DIR / "dynamic-overview.json")
     default_end = overview["metadata"]["default_end_period"]
+    preview_cutoff = period_end_timestamp(overview["metadata"]["end_period"])
     default_periods = {
         row["period"] for row in overview["periods"] if row["period"] <= default_end
     }
@@ -2162,11 +2190,10 @@ def update_member_profiles():
     selected_nodes = set(load_json(PUBLIC_DIR / "dynamic-node-detail-index.json").get("nodes", {}))
     source = connect_public_source(SOURCE_DB)
     source.row_factory = sqlite3.Row
-    source.execute(
-        "ATTACH DATABASE ? AS token_cache",
-        (f"file:{ANALYSIS_DIR / 'content_tokens.sqlite'}?mode=ro",),
-    )
-    comment_heaps = build_member_comment_heaps(source, candidates)
+    if not title_tokens_ready:
+        sync_title_token_cache(SOURCE_DB, ANALYSIS_DIR, MIN_VALID_CREATE_AT)
+    attach_title_token_cache(source, ANALYSIS_DIR)
+    comment_heaps = build_member_comment_heaps(source, candidates, cutoff=preview_cutoff)
 
     for row in source.execute(
         f"""
@@ -2258,7 +2285,7 @@ def update_member_profiles():
         FROM comment c
         JOIN temp.selected_profile_member selected
           ON selected.username = c.commenter
-        WHERE c.create_at >= {MIN_VALID_CREATE_AT}
+        WHERE c.create_at >= {MIN_VALID_CREATE_AT} AND c.create_at < {preview_cutoff}
         GROUP BY c.commenter, period, c.topic_id;
         CREATE INDEX temp.member_profile_comment_period_idx
           ON member_profile_comment_topic_period(commenter, period);
@@ -2416,11 +2443,12 @@ def update_member_profiles():
         "dynamic-member-comments-*.json",
         {f"dynamic-member-comments-{bucket}.json" for bucket in comment_buckets},
     )
-    write_manifest("member_profiles")
+    if write_component:
+        write_manifest("member_profiles")
     print(f"Updated member profiles: {len(candidates)} members across {len(buckets)} shards")
 
 
-def update_tag_details(title_tokens_ready: bool = False):
+def update_tag_details(title_tokens_ready: bool = False, write_component: bool = True):
     if ANALYTICS_DB.exists():
         with sqlite3.connect(ANALYTICS_DB) as analytics:
             analytics.execute("DROP TABLE IF EXISTS representative_post")
@@ -2586,7 +2614,8 @@ def update_tag_details(title_tokens_ready: bool = False):
     legacy_path = PUBLIC_DIR / "dynamic-representative-posts.json"
     if legacy_path.exists():
         legacy_path.unlink()
-    write_manifest("tag_details")
+    if write_component:
+        write_manifest("tag_details")
     print(
         f"Updated tag details: {len(selected_tags)} tags across {len(buckets)} shards; "
         f"monthly Top {TAG_REPRESENTATIVE_POSTS_PER_MONTH}-"
@@ -2595,7 +2624,7 @@ def update_tag_details(title_tokens_ready: bool = False):
     )
 
 
-def update_node_details(title_tokens_ready: bool = False):
+def update_node_details(title_tokens_ready: bool = False, write_component: bool = True):
     nodes_output = load_dynamic_nodes()
     overview_metadata = load_json(
         PUBLIC_DIR / "dynamic-overview.json"
@@ -2784,7 +2813,8 @@ def update_node_details(title_tokens_ready: bool = False):
         "dynamic-node-period-posts-*.json",
         {f"dynamic-node-period-posts-{bucket}.json" for bucket in period_buckets},
     )
-    write_manifest("node_details")
+    if write_component:
+        write_manifest("node_details")
     print(
         f"Updated node details: {len(selected_nodes)} nodes across {len(buckets)} shards; "
         f"monthly Top {NODE_REPRESENTATIVE_POSTS_PER_MONTH}-"
@@ -2834,6 +2864,7 @@ def build(
         latest_topic_at, data_as_of, current_period
     )
     preview_end_candidate = month_for(latest_topic_at or data_as_of)
+    preview_cutoff = period_end_timestamp(preview_end_candidate)
     query = source.execute(
         """
         SELECT id, author, title, node, tag, create_at, clicks, reply_count,
@@ -2926,6 +2957,8 @@ def build(
                     )
 
         for metric in INTERACTION_POST_METRICS:
+            if metric != "score" and row[metric] < 0:
+                continue
             metric_heap = interaction_heaps[metric]
             value = score if metric == "score" else max(0, row[metric])
             metric_item = (value, row["id"], post)
@@ -2958,10 +2991,10 @@ def build(
                    COUNT(*), SUM(MAX(0, thank_count)),
                    SUM(CASE WHEN thank_count > 0 THEN 1 ELSE 0 END)
             FROM comment
-            WHERE create_at >= ?
+            WHERE create_at >= ? AND create_at < ?
             GROUP BY 1
             """,
-            (MIN_VALID_CREATE_AT,),
+            (MIN_VALID_CREATE_AT, preview_cutoff),
         )
     }
     comment_period = {period: values[0] for period, values in comment_stats.items()}
@@ -2970,10 +3003,10 @@ def build(
             """
             SELECT strftime('%Y-%m', create_at, 'unixepoch', '+8 hours'), COUNT(*)
             FROM member
-            WHERE create_at >= ?
+            WHERE create_at >= ? AND create_at < ?
             GROUP BY 1
             """,
-            (MIN_VALID_CREATE_AT,),
+            (MIN_VALID_CREATE_AT, preview_cutoff),
         )
     )
     author_period = dict(
@@ -2994,10 +3027,10 @@ def build(
             SELECT strftime('%Y-%m', create_at, 'unixepoch', '+8 hours'),
                    COUNT(DISTINCT commenter)
             FROM comment
-            WHERE create_at >= ? AND commenter != ''
+            WHERE create_at >= ? AND create_at < ? AND commenter != ''
             GROUP BY 1
             """,
-            (MIN_VALID_CREATE_AT,),
+            (MIN_VALID_CREATE_AT, preview_cutoff),
         )
     )
     comment_activity = {
@@ -3009,10 +3042,10 @@ def build(
                    CAST(strftime('%H', create_at, 'unixepoch', '+8 hours') AS INTEGER),
                    COUNT(*)
             FROM comment
-            WHERE create_at >= ?
+            WHERE create_at >= ? AND create_at < ?
             GROUP BY 1, 2, 3
             """,
-            (MIN_VALID_CREATE_AT,),
+            (MIN_VALID_CREATE_AT, preview_cutoff),
         )
     }
     seven_day_cutoff = data_as_of - 7 * 86400
@@ -3127,10 +3160,10 @@ def build(
             """
             SELECT commenter, COUNT(*), SUM(MAX(0, thank_count))
             FROM comment
-            WHERE create_at >= ? AND commenter != ''
+            WHERE create_at >= ? AND create_at < ? AND commenter != ''
             GROUP BY commenter
             """,
-            (MIN_VALID_CREATE_AT,),
+            (MIN_VALID_CREATE_AT, preview_cutoff),
         )
     }
     member_stats = []
@@ -3160,22 +3193,21 @@ def build(
                    c.content, c.create_at
             FROM comment c
             JOIN topic t ON t.id = c.topic_id
-            WHERE c.thank_count > 0
+            WHERE c.thank_count > 0 AND t.clicks >= 0 AND c.create_at >= ? AND c.create_at < ?
               AND LOWER(c.commenter) NOT IN ({','.join('?' for _ in EXCLUDED_THANK_USERS)})
             ORDER BY c.thank_count DESC, c.id DESC
             LIMIT ?
             """,
-            (*EXCLUDED_THANK_USERS, COMMENT_RANKING_LIMIT),
+            (MIN_VALID_CREATE_AT, preview_cutoff, *EXCLUDED_THANK_USERS, COMMENT_RANKING_LIMIT),
         )
     ]
-    monthly_comment_heaps = build_monthly_comment_heaps(
-        source, preview_end_candidate
+    monthly_comment_heaps, annual_comment_heaps = build_period_comment_heaps(
+        source, preview_end_candidate, default_end_candidate
     )
-    annual_comment_heaps = build_annual_comment_heaps(source, default_end_candidate)
     member_rank_rows, member_concentration_rows = build_member_ranking_data(
-        source, default_end_period=default_end_candidate
+        source, default_end_period=default_end_candidate, preview_end_period=preview_end_candidate
     )
-    annual_activity = build_annual_activity(source, default_end_candidate)
+    annual_activity = build_annual_activity(source, default_end_candidate, period_metrics)
     scale_distribution_output = build_scale_distribution(
         source, tags, nodes, default_end_candidate
     )
@@ -3202,7 +3234,7 @@ def build(
             for period, values in sorted(period_metrics.items())
         ],
     )
-    activity_keys = sorted(set(topic_activity) | set(comment_activity))
+    activity_keys = sorted(key for key in set(topic_activity) | set(comment_activity) if key[0] in period_metrics)
     analytics.executemany(
         "INSERT INTO activity_period VALUES (?, ?, ?, ?, ?)",
         [
@@ -3535,20 +3567,27 @@ def build(
         update_content_hotspots(write_component=False)
     else:
         print("Reused title hotspot outputs; topic facts are unchanged")
+        sync_title_token_cache(SOURCE_DB, ANALYSIS_DIR, MIN_VALID_CREATE_AT)
         refresh_period_ranking_content()
     update_observations(write_component=False)
     if rebuild_topic_derivatives:
-        update_tag_details(title_tokens_ready=True)
-        update_node_details(title_tokens_ready=True)
+        update_tag_details(title_tokens_ready=True, write_component=False)
+        update_node_details(title_tokens_ready=True, write_component=False)
     else:
         print("Reused topic and node detail shards; topic facts are unchanged")
     if rebuild_entity_comments:
         update_entity_comments(title_tokens_ready=True, write_component=False)
     else:
         print("Reused entity representative comments; topic and comment facts are unchanged")
-    update_member_profiles()
+    update_member_profiles(title_tokens_ready=True, write_component=False)
     update_about_coverage(write_component=False)
-    write_manifest("full", full_build=True)
+    refreshed = ("period_rankings", "community", "engagement", "topic_groups",
+                 "events", "observations", "member_profiles", "about", "evolution")
+    if rebuild_topic_derivatives:
+        refreshed += ("content_hotspots", "tag_details", "node_details", "representative_posts")
+    if rebuild_entity_comments:
+        refreshed += ("entity_comments",)
+    write_manifest("full", full_build=True, refreshed=refreshed)
     progress.finish()
     print(
         f"Built {ANALYTICS_DB}: {len(periods)} periods, "
@@ -3562,6 +3601,7 @@ def update_engagement_rankings(
 ):
     output_path = PUBLIC_DIR / "dynamic-engagement.json"
     output = load_json(output_path)
+    cutoff = period_end_timestamp(load_json(PUBLIC_DIR / "dynamic-overview.json")["metadata"]["end_period"])
     synonyms = synonym_map()
     tag_stopwords = {
         str(tag).casefold() for tag in load_json(ANALYSIS_DIR / "tag_stopwords.json")
@@ -3589,6 +3629,7 @@ def update_engagement_rankings(
                    favorite_count, thank_count, votes, {ranking_value} AS ranking_value
             FROM topic
             WHERE clicks >= 0 AND create_at >= ?
+              {f"AND {metric} >= 0" if metric != "score" else ""}
             ORDER BY ranking_value DESC, id DESC
             LIMIT ?
             """,
@@ -3629,12 +3670,12 @@ def update_engagement_rankings(
                    c.content, c.create_at
             FROM comment c
             JOIN topic t ON t.id = c.topic_id
-            WHERE c.thank_count > 0
+            WHERE c.thank_count > 0 AND t.clicks >= 0 AND c.create_at >= ? AND c.create_at < ?
               AND LOWER(c.commenter) NOT IN ({','.join('?' for _ in EXCLUDED_THANK_USERS)})
             ORDER BY c.thank_count DESC, c.id DESC
             LIMIT ?
             """,
-            (*EXCLUDED_THANK_USERS, comment_limit),
+            (MIN_VALID_CREATE_AT, cutoff, *EXCLUDED_THANK_USERS, comment_limit),
         )
     ]
     source.close()
@@ -3662,6 +3703,7 @@ def update_community_rankings():
         source,
         limit,
         overview["metadata"]["default_end_period"],
+        overview["metadata"]["end_period"],
     )
     source.close()
     for key in ("top_topic_authors", "top_commenters", "top_thanked"):
@@ -3723,9 +3765,8 @@ def update_period_rankings():
             push_top(metric_heaps[(period, metric)], entry)
             if period <= default_end_period:
                 push_top(annual_metric_heaps[(year, metric)], entry)
-    comment_heaps = build_monthly_comment_heaps(source, preview_end_period)
-    annual_comment_heaps = build_annual_comment_heaps(source, default_end_period)
-    annual_activity = build_annual_activity(source, default_end_period)
+    comment_heaps, annual_comment_heaps = build_period_comment_heaps(source, preview_end_period, default_end_period)
+    annual_activity = build_annual_activity(source, default_end_period, (row["period"] for row in overview["periods"]))
     source.close()
     topics = load_dynamic_topics()
     nodes = load_dynamic_nodes()
@@ -3806,9 +3847,15 @@ if __name__ == "__main__":
     elif args.period_rankings_only or args.monthly_rankings_only:
         update_period_rankings()
     elif args.content_hotspots_only:
-        update_content_hotspots()
-        update_entity_comments(title_tokens_ready=True)
-        update_about_coverage()
+        update_content_hotspots(write_component=False)
+        update_tag_details(title_tokens_ready=True, write_component=False)
+        update_node_details(title_tokens_ready=True, write_component=False)
+        update_entity_comments(title_tokens_ready=True, write_component=False)
+        update_member_profiles(title_tokens_ready=True, write_component=False)
+        update_observations(write_component=False)
+        update_about_coverage(write_component=False)
+        write_manifest("content_hotspots", refreshed=("tag_details", "node_details", "entity_comments",
+                       "member_profiles", "observations", "events", "about", "evolution"))
     elif args.entity_comments_only:
         update_entity_comments()
     elif args.topic_groups_only:

@@ -13,11 +13,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from v2ex_scrapy.analysis_policy import (  # noqa: E402
+    GROUP_EXCLUDED_NODES,
     PERIOD_POST_METRIC_MINIMUMS,
     REPRESENTATIVE_COMMENT_MIN_THANKS,
 )
 from analysis.builders.topics import FOCUSED_TAGS, TOP_TAG_LIMIT  # noqa: E402
 from analysis.builders.rankings import engagement_score  # noqa: E402
+from analysis.builders.schema import ANALYTICS_SCHEMA_VERSION  # noqa: E402
 from analysis.content_hotspot_audit import coverage_text  # noqa: E402
 from analysis.publication import require_publication_rebuild  # noqa: E402
 
@@ -34,6 +36,21 @@ def load(name: str):
 def require(condition: bool, message: str):
     if not condition:
         raise ValueError(message)
+
+
+def validate_period_post_ranking(metric: str, ranking: list[int], posts: dict, period: str):
+    require(len(ranking) <= 100 and len(ranking) == len(set(ranking)), f"invalid {metric} ranking: {period}")
+    require(set(ranking) <= posts.keys(), f"missing ranked post: {period}")
+    minimum = PERIOD_POST_METRIC_MINIMUMS.get(metric)
+    if minimum is None:
+        require(bool(ranking), f"empty {metric} ranking: {period}")
+    else:
+        require(all(posts[post_id][metric] >= minimum for post_id in ranking), f"below-threshold {metric}: {period}")
+
+
+def validate_annual_keyword_rows(year: str, rows: list, completed_years: set[str]):
+    require(all(len(row) == 12 and row[0] == year for row in rows), f"invalid annual content hotspot row: {year}")
+    require(bool(rows) == (year in completed_years), f"annual content rows do not match completed coverage: {year}")
 
 
 def validate_stage_hotspots(
@@ -238,13 +255,15 @@ def validate_period_representative_comments(
 
 def validate():
     manifest = load("dynamic-manifest.json")
-    require(manifest["schema_version"] == 38, "unsupported analytics schema version")
+    require(manifest["schema_version"] == ANALYTICS_SCHEMA_VERSION, "unsupported analytics schema version")
     require("full_build_source" in manifest, "manifest has no full-build source fingerprint")
 
     overview = load("dynamic-overview.json")
     periods = overview["periods"]
     require(periods and all(PERIOD_RE.match(row["period"]) for row in periods), "invalid overview periods")
     metadata = overview["metadata"]
+    published_months = {row["period"] for row in periods}
+    complete_years = {p[:4] for p in published_months if p <= metadata["default_end_period"]}
     require(metadata["default_end_period"] <= metadata["end_period"], "default period exceeds data range")
     require(
         str(metadata.get("topic_data_through", ""))[:7] == metadata["end_period"],
@@ -275,7 +294,7 @@ def validate():
         )
         overview_activity.extend(rows)
     require(
-        overview_activity and all(len(row) == 5 and PERIOD_RE.match(row[0]) for row in overview_activity),
+        overview_activity and all(len(row) == 5 and row[0] in published_months for row in overview_activity),
         "invalid overview activity rows",
     )
 
@@ -370,7 +389,7 @@ def validate():
     )
     require(
         set(topics.get("group_metadata", {}).get("excluded_nodes", []))
-        == {"promotions", "cosub", "free", "deals", "tuan"},
+        == GROUP_EXCLUDED_NODES,
         "invalid topic group node exclusions",
     )
     require(
@@ -615,6 +634,8 @@ def validate():
         == {"minimum_count": 3, "minimum_share": 0.01, "absolute_count": 100},
         "invalid content group term threshold",
     )
+    require(set(content_group_metadata.get("excluded_nodes", [])) == GROUP_EXCLUDED_NODES,
+            "content and topic group node exclusions differ")
     content_rows = []
     content_group_rows = []
     content_group_term_rows = []
@@ -642,8 +663,7 @@ def validate():
             groups = load(group_name)
             require(all(groups.get(key) == payload.get(key, []) for key in ("group_rows", "group_term_rows")), f"content group counts differ: {year}")
         require(all(len(row) == 12 and row[0].startswith(f"{year}-") for row in rows), f"invalid content hotspot row: {year}")
-        require(all(len(row) == 12 and row[0] == year for row in annual_rows), f"invalid annual content hotspot row: {year}")
-        require(annual_rows, f"annual content hotspot rows missing: {year}")
+        validate_annual_keyword_rows(year, annual_rows, complete_years)
         group_rows = payload.get("group_rows", [])
         group_term_rows = payload.get("group_term_rows", [])
         require(
@@ -880,6 +900,9 @@ def validate():
         "invalid member concentration criteria",
     )
     concentration_rows = community.get("concentration_rows", [])
+    for grain, period, *_ in (*community["rank_rows"], *concentration_rows):
+        require((grain == "month" and period in published_months) or (grain == "year" and period in complete_years),
+                f"member data outside published range: {grain} {period}")
     require(concentration_rows, "missing member concentration rows")
     require(all(len(row) == 10 for row in concentration_rows), "invalid member concentration row")
     for row in concentration_rows:
@@ -942,7 +965,7 @@ def validate():
             comment_shards[comment_bucket] = load(f"dynamic-member-comments-{comment_bucket}.json")
         profile = profile_shards[bucket]["profiles"].get(username)
         require(profile is not None and profile["username"] == username, f"member profile missing: {username}")
-        require(all(len(row) == 5 and PERIOD_RE.match(row[0]) for row in profile["periods"]), f"invalid member periods: {username}")
+        require(all(len(row) == 5 and row[0] in published_months for row in profile["periods"]), f"invalid member periods: {username}")
         require(len(profile["posts"]) <= 20, f"too many member representative posts: {username}")
         linked_node_names.update(node for node, _ in profile.get("topic_nodes", []))
         linked_node_names.update(node for node, _ in profile.get("comment_nodes", []))
@@ -1122,6 +1145,10 @@ def validate():
     require(all(comment.get("create_at") for comment in engagement["top_comments"]), "ranked comment timestamp missing")
     require(all(has_comment_content(comment) for comment in engagement["top_comments"]), "ranked comment content missing")
     require(len(engagement["top_comments"]) == 500, "hot comment ranking does not contain Top 500")
+    comment_keys = [(c["thank_count"], c["id"]) for c in engagement["top_comments"]]
+    require(comment_keys == sorted(comment_keys, reverse=True), "hot comment ranking is out of order")
+    require(all(c["commenter"].casefold() not in distribution_metadata["excluded_thank_users"]
+                for c in engagement["top_comments"]), "excluded user in hot comment ranking")
 
     require(not (PUBLIC_DIR / "dynamic-representative-posts.json").exists(), "legacy representative post payload still exists")
 
@@ -1153,21 +1180,9 @@ def validate():
             f"invalid monthly activity summary: {period}",
         )
         posts_by_id = {post["id"]: post for post in payload["posts"]}
-        post_ids = set(posts_by_id)
         require(not any(post["node"].casefold() == "promotions" for post in payload["posts"]), f"promotion post leaked into {period}")
         for metric in monthly_index["post_metrics"]:
-            ranking = payload["post_rankings"][metric]
-            require(len(ranking) <= 100 and len(ranking) == len(set(ranking)), f"invalid {metric} ranking: {period}")
-            require(metric == "thank_count" or ranking, f"empty {metric} ranking: {period}")
-            require(set(ranking) <= post_ids, f"monthly post payload missing ranked id: {period}")
-            if metric == "thank_count":
-                require(
-                    all(
-                        posts_by_id[post_id]["thank_count"] >= 5
-                        for post_id in ranking
-                    ),
-                    f"low-thank monthly post: {period}",
-                )
+            validate_period_post_ranking(metric, payload["post_rankings"][metric], posts_by_id, period)
         comments = payload["comments"]
         require(len(comments) <= 100, f"too many monthly comments: {period}")
         require(not any(comment["commenter"].casefold() == "usdc" for comment in comments), f"excluded commenter leaked into {period}")
@@ -1222,20 +1237,8 @@ def validate():
             f"incomplete-period comment leaked into annual {year}",
         )
         annual_posts_by_id = {post["id"]: post for post in payload["posts"]}
-        annual_post_ids = set(annual_posts_by_id)
         for metric in annual_index["post_metrics"]:
-            ranking = payload["post_rankings"][metric]
-            require(len(ranking) <= 100 and len(ranking) == len(set(ranking)), f"invalid annual {metric} ranking: {year}")
-            require(metric == "thank_count" or ranking, f"empty annual {metric} ranking: {year}")
-            require(set(ranking) <= annual_post_ids, f"annual post payload missing ranked id: {year}")
-            if metric == "thank_count":
-                require(
-                    all(
-                        annual_posts_by_id[post_id]["thank_count"] >= 5
-                        for post_id in ranking
-                    ),
-                    f"low-thank annual post: {year}",
-                )
+            validate_period_post_ranking(metric, payload["post_rankings"][metric], annual_posts_by_id, year)
         require(len(payload["comments"]) <= 100, f"too many annual comments: {year}")
         require(
             all(

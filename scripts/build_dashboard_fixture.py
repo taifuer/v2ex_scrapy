@@ -103,7 +103,7 @@ def main():
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["dataset_kind"] = "synthetic"
     builder.write_json(manifest_path, manifest)
-    for name in ("favicon.svg", "social-preview.png"):
+    for name in ("favicon.svg", "social-preview.png", "robots.txt"):
         shutil.copy2(ROOT / "analysis/v2ex-analysis/public" / name, builder.PUBLIC_DIR / name)
     validate_fixture(builder.PUBLIC_DIR)
     print(f"Fixture public directory: {builder.PUBLIC_DIR}")

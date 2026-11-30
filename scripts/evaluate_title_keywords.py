@@ -18,7 +18,7 @@ DEFAULT_GOLD = ANALYSIS_DIR / "title_keyword_gold.jsonl"
 
 
 def load_holdout(path: Path, gold_path: Path) -> list[dict]:
-    rows = load_gold(path)
+    rows = load_gold(path, approved_holdout=True)
     known_titles = {row["title"] for row in load_gold(gold_path)}
     if len({row["title"] for row in rows}) != len(rows):
         raise ValueError("Holdout contains duplicate titles")
@@ -43,7 +43,7 @@ def rule_fingerprint(analysis_dir: Path) -> str:
     return digest.hexdigest()
 
 
-def load_gold(path: Path) -> list[dict]:
+def load_gold(path: Path, *, approved_holdout: bool = False) -> list[dict]:
     rows = []
     with path.open(encoding="utf-8") as fp:
         for line_number, raw_line in enumerate(fp, 1):
@@ -51,6 +51,8 @@ def load_gold(path: Path) -> list[dict]:
             if not line or line.startswith("#"):
                 continue
             row = json.loads(line)
+            if approved_holdout and (row.get("review_status") != "approved" or not isinstance(row.get("expected"), list)):
+                raise ValueError(f"Holdout needs an independent approved full annotation at {path}:{line_number}")
             if not isinstance(row.get("title"), str):
                 raise ValueError(f"invalid gold row at {path}:{line_number}")
             has_expected = isinstance(row.get("expected"), list)
@@ -127,14 +129,12 @@ def evaluate(rows: list[dict], tokenizer: TitleTokenizer) -> dict:
         "rows": len(rows),
         "exact_labeled_rows": exact_rows,
         "exact_rows": exact,
-        "exact_rate": round(exact / max(1, exact_rows), 4),
+        "exact_rate": round(exact / exact_rows, 4) if exact_rows else None,
         "constraint_rows": constraint_rows,
-        "constraint_pass_rate": round(
-            constraint_passes / max(1, constraint_rows), 4
-        ),
-        "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "f1": round(f1, 4),
+        "constraint_pass_rate": round(constraint_passes / constraint_rows, 4) if constraint_rows else None,
+        "precision": round(precision, 4) if exact_rows else None,
+        "recall": round(recall, 4) if exact_rows else None,
+        "f1": round(f1, 4) if exact_rows else None,
         "categories": {
             name: {
                 "rows": values["rows"],
@@ -177,12 +177,10 @@ def main() -> None:
         temp_path.write_text(encoded + "\n", encoding="utf-8")
         temp_path.replace(args.output)
     print(encoded)
-    if (
-        report["precision"] < args.min_precision
-        or report["recall"] < args.min_recall
-        or report["exact_rate"] < args.min_exact_rate
-        or report["constraint_pass_rate"] < args.min_constraint_pass_rate
-    ):
+    if any(report[key] is not None and report[key] < minimum for key, minimum in (
+        ("precision", args.min_precision), ("recall", args.min_recall),
+        ("exact_rate", args.min_exact_rate), ("constraint_pass_rate", args.min_constraint_pass_rate),
+    )):
         raise SystemExit(1)
 
 

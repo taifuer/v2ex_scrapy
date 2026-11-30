@@ -1,4 +1,5 @@
 import math
+import time
 
 import scrapy
 import scrapy.http.response.html
@@ -29,6 +30,24 @@ def should_crawl_comment_pages(
     )
 
 
+class TopicCallbacks:
+    """Keep queued callback names bound to the Scrapy spider for JOBDIR resume."""
+    def parse_topic(self, response, topic_id: int):
+        yield from self.common_spider.parse_topic(response, topic_id)
+
+    def parse_topic_err(self, failure):
+        yield from self.common_spider.parse_topic_err(failure)
+
+    def parse_comment(self, response, topic_id: int):
+        yield from self.common_spider.parse_comment(response, topic_id)
+
+    def parse_member(self, response, username: str):
+        yield from self.common_spider.parse_member(response, username)
+
+    def member_err(self, failure):
+        yield from self.common_spider.member_err(failure)
+
+
 class CommonSpider:
     def __init__(
         self,
@@ -40,8 +59,9 @@ class CommonSpider:
         parse_comment_callback=None,
         parse_member_callback=None,
         member_errback=None,
+        db=None,
     ):
-        self.db = DB()
+        self.db = DB() if db is None else db
         self.logger = logger
         self.UPDATE_MEMBER = update_member
         self.UPDATE_COMMENT = update_comment
@@ -67,14 +87,14 @@ class CommonSpider:
             yield TopicItem.err_topic(topic_id=topic_id)
         else:
             parsed_topic = False
-            for i in v2ex_parser.parse_topic_supplement(response, topic_id):
-                yield i
             for topic in v2ex_parser.parse_topic(response, topic_id):
                 if topic.clicks < 0 or topic.create_at <= 0 or not topic.author or not topic.node:
                     raise ValueError(f"Topic {topic_id}: response is not an accessible topic page")
                 parsed_topic = True
                 attempt = response.meta.get(ATTEMPT_META)
                 if not attempt:
+                    response.meta["v2ex_repair_pages"] = self.db.topic_needs_completion(topic_id)
+                    self.db.record_topic_fetch(topic_id, 200, int(time.time()), response.url)
                     attempt = begin_attempt(self.db.session, topic_id)
                     response.meta[ATTEMPT_META] = attempt
                 c = self.db.get_comment_count_by_topic(topic_id)
@@ -86,6 +106,7 @@ class CommonSpider:
                 plan_pages(self.db.session, topic_id, attempt, pages, total_page)
                 self.db.session.commit()
                 yield topic
+                yield from v2ex_parser.parse_topic_supplement(response, topic_id)
                 for i in self.crawl_member(topic.author, response):
                     yield i
                 for i in self.parse_comment(response, topic_id, allow_empty=topic.reply_count == 0):
@@ -143,7 +164,7 @@ class CommonSpider:
             )
 
     def member_err(self, failure):
-        if failure.check(HttpError):
+        if failure.check(HttpError) and failure.value.response.status == 404:
             username = failure.request.cb_kwargs["username"]
             self.logger.warning(f"Crawl Member Err {username}")
             yield MemberItem(
@@ -158,5 +179,4 @@ class CommonSpider:
         self, response: scrapy.http.response.html.HtmlResponse, username: str
     ):
         self.logger.info(f"Crawl Member {username}")
-        for i in v2ex_parser.parse_member(response=response):
-            yield i
+        yield from v2ex_parser.parse_member(response, expected_name=username)

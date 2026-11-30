@@ -79,6 +79,16 @@ class PublicationTest(unittest.TestCase):
             (self.root / "dynamic-test.json").write_text(json.dumps({"tags": {"AI": {}}, "terms": {"AI": {}}, "title": "AI", "rows": [["2025", "AI", 10]]}))
             self.assertEqual(audit_publication(self.root, self.db)["violations"], [])
 
+    def test_derived_ranking_ids_and_payload_keys_are_audited_not_counts(self):
+        policy_file = self.root / "policy.json"
+        policy_file.write_text(json.dumps({"users": ["PrivateUser"], "restricted_topic_ids": [3]}))
+        with patch.dict(os.environ, {"V2EX_PUBLICATION_POLICY": str(policy_file)}):
+            path = self.root / "dynamic-test.json"
+            path.write_text(json.dumps({"post_rankings": {"score": [1, 2]},
+                "comment_rankings": {"test": {"2026": {"ids": [11, 12], "comment_thanks": 11}}},
+                "comment_payloads": {"15": {}}, "counts": [1, 3, 12]}))
+            self.assertEqual(len(audit_publication(self.root, self.db)["violations"]), 3)
+
     def test_empty_policy_preserves_indexed_tables(self):
         source = connect_public_source(self.db, PublicationPolicy())
         self.addCleanup(source.close)

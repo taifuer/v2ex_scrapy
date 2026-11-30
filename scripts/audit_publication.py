@@ -4,14 +4,14 @@
 import argparse
 import json
 import re
-import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from analysis.publication import load_publication_policy, require_publication_rebuild
+from analysis.publication import connect_public_source, load_publication_policy, require_publication_rebuild
 
 
 def audit_publication(public_dir: Path, source_db: Path, *, for_deploy: bool = False) -> dict:
@@ -26,17 +26,17 @@ def audit_publication(public_dir: Path, source_db: Path, *, for_deploy: bool = F
     policy = load_publication_policy()
     if not policy.active:
         return {"active": False, "checked_files": 0, "violations": []}
-    topic_ids = set(policy.topic_ids + policy.restricted_topic_ids)
-    with sqlite3.connect(f"{source_db.resolve().as_uri()}?mode=ro", uri=True) as source:
-        for user in policy.users:
-            topic_ids.update(row[0] for row in source.execute(
-                "SELECT id FROM topic WHERE author = ? COLLATE NOCASE", (user,)
-            ))
     comments = set(policy.comment_ids)
+    with closing(connect_public_source(source_db, policy)) as source:
+        topic_ids = {row[0] for row in source.execute("SELECT id FROM temp.publication_topics")}
+        comments.update(row[0] for row in source.execute(
+            """SELECT id FROM main.comment WHERE topic_id IN (SELECT id FROM temp.publication_topics)
+               OR commenter COLLATE NOCASE IN (SELECT name FROM temp.publication_users)"""
+        ))
     users = set(policy.users)
     violations = []
 
-    def walk(value, filename, location="$", field=""):
+    def walk(value, filename, location="$", field="", in_comment_rankings=False):
         if isinstance(value, dict):
             if value.get("topic_id") in topic_ids or (
                 value.get("id") in topic_ids and "title" in value and "commenter" not in value
@@ -47,17 +47,27 @@ def audit_publication(public_dir: Path, source_db: Path, *, for_deploy: bool = F
             ):
                 violations.append(f"{filename}:{location}: excluded comment")
             for key, item in value.items():
+                if field == "comment_payloads" and key.isdecimal() and int(key) in comments:
+                    violations.append(f"{filename}:{location}: excluded comment key")
+                if field == "post_rankings" and isinstance(item, list) and any(
+                    type(v) is int and v in topic_ids for v in item
+                ):
+                    violations.append(f"{filename}:{location}.{key}: excluded post in ranking")
+                if in_comment_rankings and key == "ids" and isinstance(item, list) and any(
+                    type(v) is int and v in comments for v in item
+                ):
+                    violations.append(f"{filename}:{location}: excluded comment in ranking")
                 member_keys = field in {"members", "profiles"} or (
                     field == "comments" and filename.startswith("dynamic-member-comments-")
                 )
                 if member_keys and key.casefold() in users:
                     violations.append(f"{filename}:{location}: excluded member key")
-                walk(item, filename, f"{location}.{key}", key)
+                walk(item, filename, f"{location}.{key}", key, in_comment_rankings or key == "comment_rankings")
         elif isinstance(value, list):
-            if field == "rank_rows" and len(value) == 6 and isinstance(value[4], str) and value[4].casefold() in users:
+            if field == "rank_rows" and len(value) >= 5 and isinstance(value[4], str) and value[4].casefold() in users:
                 violations.append(f"{filename}:{location}: excluded ranked member")
             for index, item in enumerate(value):
-                walk(item, filename, f"{location}[{index}]", field)
+                walk(item, filename, f"{location}[{index}]", field, in_comment_rankings)
         elif isinstance(value, str):
             matched_user = (field in {"username", "author", "commenter", "default_member", "authors", "commenters"} and value.casefold() in users) or any(
                 re.search(r"(?:@|/member/|[?&]member=)" + re.escape(user) + r"(?![A-Za-z0-9_-])", value, re.I)

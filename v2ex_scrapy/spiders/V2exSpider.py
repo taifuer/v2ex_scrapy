@@ -6,11 +6,11 @@ import scrapy.http.response.html
 from v2ex_scrapy.DB import DB
 from v2ex_scrapy.browser_request import DEFAULT_HTML_HOST, html_base_url
 from v2ex_scrapy.items import TopicItem
-from v2ex_scrapy.spiders.CommonSpider import CommonSpider
+from v2ex_scrapy.spiders.CommonSpider import CommonSpider, TopicCallbacks
 from v2ex_scrapy.utils import parse_bool, parse_id_ranges, parse_int
 
 
-class V2exSpider(scrapy.Spider):
+class V2exSpider(TopicCallbacks, scrapy.Spider):
     name = "v2ex"
     FORCE_UPDATE_TOPIC = False
     UPDATE_COMMENT = True
@@ -51,6 +51,7 @@ class V2exSpider(scrapy.Spider):
             parse_comment_callback=self.parse_comment,
             parse_member_callback=self.parse_member,
             member_errback=self.member_err,
+            db=self.db,
         )
         if self.topic_ids:
             self.logger.info(f"crawl {len(self.topic_ids)} explicitly selected topic ids")
@@ -94,22 +95,5 @@ class V2exSpider(scrapy.Spider):
             topic_id
         ) > self.db.get_comment_count_by_topic(topic_id)
 
-    def parse_topic(self, response, topic_id: int):
-        for item in self.common_spider.parse_topic(response, topic_id):
-            yield item
-
-    def parse_topic_err(self, failure):
-        for item in self.common_spider.parse_topic_err(failure):
-            yield item
-
-    def parse_comment(self, response, topic_id: int):
-        for item in self.common_spider.parse_comment(response, topic_id):
-            yield item
-
-    def parse_member(self, response, username: str):
-        for item in self.common_spider.parse_member(response, username):
-            yield item
-
-    def member_err(self, failure):
-        for item in self.common_spider.member_err(failure):
-            yield item
+    def closed(self, reason):
+        self.db.close()

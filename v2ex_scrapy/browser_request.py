@@ -9,6 +9,10 @@ from urllib.parse import urlsplit
 V2EX_HOSTS = {"www.v2ex.com", "edge.v2ex.com", "v2ex.com"}
 HTML_HOSTS = {"www.v2ex.com", "v2ex.com"}
 DEFAULT_HTML_HOST = "www.v2ex.com"
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+)
 PUBLIC_HEADERS = {
     "accept", "accept-language", "cache-control", "pragma", "priority",
     "referer", "sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",

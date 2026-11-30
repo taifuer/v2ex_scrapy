@@ -65,7 +65,8 @@ function formatPeriod(period: string) {
 
 function deltaText(value: number | null, label: string) {
   if (value === null) return `${label}暂无`
-  return `${label}${value > 0 ? "+" : ""}${value.toFixed(1)}%`
+  if (value !== 0 && Math.abs(value) < 0.005) return `${label}基本持平`
+  return `${label}${value > 0 ? "+" : ""}${value.toFixed(value !== 0 && Math.abs(value) < 0.1 ? 2 : 1)}%`
 }
 
 function metricNote(metric: any) {
@@ -75,6 +76,8 @@ function metricNote(metric: any) {
 }
 
 const periodNoun = computed(() => props.periodType === "year" ? "年" : "月")
+const metricLabels = { topics: "帖子", comments: "评论", members: "新增成员", authors: "发帖用户",
+  commenters: "评论用户", favorites: "收藏", thanks: "帖子感谢", commentsPerTopic: "评论 / 帖子" }
 const periodViewLabel = computed(() => props.periodType === "year" ? "年度" : "月度")
 const reportLabel = computed(() => props.periodType === "year" ? "社区年报" : "社区月报")
 const previousPeriodLabel = computed(() => props.periodType === "year" ? "上一年" : "上个月")
@@ -154,14 +157,10 @@ function postMetric(post: any) {
     <div v-if="loading || !profile" class="profile-loading"><span class="loading-spinner"></span><strong>正在整理该{{ periodNoun }}数据</strong></div>
     <template v-else>
       <div class="monthly-metrics">
-        <MetricTile label="帖子" :value="formatNumber(profile.metrics.topics.value)" :note="metricNote(profile.metrics.topics)" :down="profile.metrics.topics.monthDelta < 0" compact />
-        <MetricTile label="评论" :value="formatNumber(profile.metrics.comments.value)" :note="metricNote(profile.metrics.comments)" :down="profile.metrics.comments.monthDelta < 0" compact />
-        <MetricTile label="新增成员" :value="formatNumber(profile.metrics.members.value)" :note="metricNote(profile.metrics.members)" :down="profile.metrics.members.monthDelta < 0" compact />
-        <MetricTile label="发帖用户" :value="formatNumber(profile.metrics.authors.value)" :note="metricNote(profile.metrics.authors)" :down="profile.metrics.authors.monthDelta < 0" compact />
-        <MetricTile label="评论用户" :value="formatNumber(profile.metrics.commenters.value)" :note="metricNote(profile.metrics.commenters)" :down="profile.metrics.commenters.monthDelta < 0" compact />
-        <MetricTile label="收藏" :value="formatNumber(profile.metrics.favorites.value)" :note="metricNote(profile.metrics.favorites)" :down="profile.metrics.favorites.monthDelta < 0" compact />
-        <MetricTile label="帖子感谢" :value="formatNumber(profile.metrics.thanks.value)" :note="metricNote(profile.metrics.thanks)" :down="profile.metrics.thanks.monthDelta < 0" compact />
-        <MetricTile label="评论 / 帖子" :value="formatNumber(profile.metrics.commentsPerTopic.value, 1)" :note="metricNote(profile.metrics.commentsPerTopic)" :down="profile.metrics.commentsPerTopic.monthDelta < 0" compact />
+        <MetricTile v-for="(label, key) in metricLabels" :key="key" :label="label"
+          :value="formatNumber(profile.metrics[key].value, key === 'commentsPerTopic' ? 1 : 0)"
+          :note="metricNote(profile.metrics[key])"
+          :down="profile.metrics[key][periodType === 'year' ? 'yearDelta' : 'monthDelta'] < 0" compact />
       </div>
       <p class="method-note">评论和帖子分别按各自发布时间统计，两者之比不等于本期帖子的平均回复数。</p>
 

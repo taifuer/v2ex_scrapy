@@ -46,6 +46,8 @@ def finish_page(session, topic_id: int, page: int, attempt: str, *, success: boo
     item = session.get(CommentPageState, (topic_id, page), populate_existing=True)
     if state is None or item is None or state.attempt != attempt or item.attempt != attempt:
         return
+    if item.status == "persisted":
+        return
     timestamp = int(time.time()) if now is None else now
     item.status = "persisted" if success else "failed"
     item.completed_at = timestamp if success else 0

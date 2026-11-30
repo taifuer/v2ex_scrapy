@@ -17,6 +17,7 @@ class EngagementRankingsTest(unittest.TestCase):
         self.database = self.root / "source.sqlite"
         self.output = self.root / "dynamic-engagement.json"
         self.output.write_text(json.dumps({"rows": [["2026-10", 9]]}))
+        (self.root / "dynamic-overview.json").write_text('{"metadata":{"end_period":"2026-10"}}')
         with sqlite3.connect(self.database) as conn:
             conn.executescript("""
                 CREATE TABLE topic (
@@ -69,7 +70,9 @@ class EngagementRankingsTest(unittest.TestCase):
         self.assertEqual(output["rows"], [["2026-10", 9]])
 
     def test_composite_ranking_keeps_ties_and_unknown_values_consistent(self):
-        posts = self.update(20)["top_posts"]["score"]
+        rankings = self.update(20)["top_posts"]
+        posts = rankings["score"]
+        self.assertNotIn(9, [p["id"] for p in rankings["favorite_count"]])
         self.assertEqual(len(posts), 7)
         self.assertEqual([post["id"] for post in posts[:2]], [6, 5])
         self.assertFalse({7, 8} & {post["id"] for post in posts})

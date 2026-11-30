@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -188,6 +189,13 @@ class CrawlPreflightTest(unittest.TestCase):
                 check.assert_not_called()
                 launch.assert_not_called()
                 self.assertEqual(load.call_args.args[1].start_timestamp, window.end_timestamp - 86400 * 7)
+                plan_path = Path(directory) / "month-close-2026-08-last-7-days" / "plan.json"
+                original_job = json.loads(plan_path.read_text())["job_dir"]
+                monthly.main()
+                self.assertEqual(json.loads(plan_path.read_text())["job_dir"], original_job)
+                with patch("sys.argv", [*sys.argv, "--refresh-plan"]), patch.object(monthly, "unit_status", return_value="inactive"):
+                    monthly.main()
+                self.assertNotEqual(json.loads(plan_path.read_text())["job_dir"], original_job)
             plan = json.loads((Path(directory) / "month-close-2026-08-last-7-days" / "plan.json").read_text())
             self.assertEqual(plan["last_days"], 7)
             self.assertEqual(plan["crawl_purpose"], "month-close-2026-08-last-7-days")

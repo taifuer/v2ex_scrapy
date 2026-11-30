@@ -7,7 +7,7 @@ RUN find /usr/share/nginx/html -maxdepth 1 -type f -name '*.json' \
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY dist/assets /usr/share/nginx/html/assets
-COPY dist/index.html dist/favicon.svg dist/social-preview.png /usr/share/nginx/html/
+COPY dist/index.html dist/favicon.svg dist/social-preview.png dist/robots.txt /usr/share/nginx/html/
 
 # Avoid compressing chart bundles and vector assets on the first request.
 RUN find /usr/share/nginx/html/assets -type f \

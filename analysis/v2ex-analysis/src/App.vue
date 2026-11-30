@@ -121,6 +121,10 @@ const catalogSort = ref<"count" | "name">("count")
 const catalogGroup = ref("")
 const overviewActivityMetric = ref<"topics" | "comments">("comments")
 const communityView = ref<CommunityView>("trends")
+const activeSubtab = computed(() => ({
+  overview: overviewView.value, content: contentView.value, community: communityView.value,
+  observations: observationView.value, engagement: "", about: "",
+})[activeTab.value])
 const fromPeriod = ref("")
 const toPeriod = ref("")
 const grain = ref<Grain>("month")
@@ -260,6 +264,7 @@ let overviewActivityIndexRequest: Promise<void> | null = null
 let nodeDetailIndexRequest: Promise<void> | null = null
 let nodeDetailController: AbortController | null = null
 let applyingUrlState = false
+let urlRestoreId = 0
 let urlStateReady = false
 const loadError = ref("")
 
@@ -836,16 +841,21 @@ function syncDashboardUrl(mode: "push" | "replace" = "replace") {
 }
 
 async function restoreDashboardUrl() {
+  const id = ++urlRestoreId
   applyingUrlState = true
   applyUrlState()
   await nextTick()
+  if (id !== urlRestoreId) return
   applyingUrlState = false
   await loadActiveData()
+  if (id !== urlRestoreId) return
   if (activeTab.value === "overview" && overviewView.value === "month") await ensureMonthlyData()
   if (activeTab.value === "overview" && overviewView.value === "year") await ensureAnnualData()
+  if (id !== urlRestoreId) return
   await renderActiveTab()
+  if (id !== urlRestoreId) return
   await scrollToUrlAnchor()
-  syncDashboardUrl("replace")
+  if (id === urlRestoreId) syncDashboardUrl("replace")
 }
 
 async function scrollToUrlAnchor() {
@@ -1044,16 +1054,18 @@ const annualData = computed(() => {
   )) as PeriodMetric[]
   if (!currentRows.length) return null
   const monthCount = currentRows.length
+  const endMonth = Number(currentRows[monthCount - 1].period.slice(5))
+  const months = new Set(currentRows.map(row => row.period.slice(5)))
   const previousYear = String(Number(selectedYear.value) - 1)
   const previousRows = overview.value.periods.filter((row: PeriodMetric) => (
-    row.period.startsWith(`${previousYear}-`) && Number(row.period.slice(5)) <= monthCount
+    row.period.startsWith(`${previousYear}-`) && months.has(row.period.slice(5))
   )) as PeriodMetric[]
   const current = summarize(currentRows)
   const previous = summarize(previousRows)
   const annualMetric = (value: number, previousValue: number) => ({
     value,
     monthDelta: null,
-    yearDelta: periodDelta(value, previousValue),
+    yearDelta: previousRows.length === monthCount ? periodDelta(value, previousValue) : null,
   })
   const ranking = annualRankings.value[selectedYear.value] || { posts: [], post_rankings: {}, comments: [] }
   const summary = ranking.summary || { tags: [], content: [], nodes: [], activity: {} }
@@ -1073,7 +1085,7 @@ const annualData = computed(() => {
   const posts = (ranking.posts || []).map((post: RepresentativePost) => ({ ...post, nodeLabel: nodeLabel(post.node) }))
   return {
     period: selectedYear.value,
-    periodNote: monthCount < 12 ? `截至 ${monthCount} 月` : "",
+    periodNote: monthCount < 12 ? `截至 ${endMonth} 月${endMonth === monthCount ? "" : `，收录 ${monthCount} 个月`}` : "",
     metrics,
     tags: summary.tags || [],
     content: summary.content || [],
@@ -1096,6 +1108,8 @@ async function ensureMonthlyRankingData(period: string) {
 }
 
 async function ensureMonthlyData() {
+  const id = ++monthRequest
+  const context = loadContext()
   monthlyDataLoading.value = true
   try {
     const yearAgoPeriod = `${Number(selectedPeriod.value.slice(0, 4)) - 1}-${selectedPeriod.value.slice(5)}`
@@ -1103,13 +1117,15 @@ async function ensureMonthlyData() {
     if (!incompletePeriods.value.includes(selectedPeriod.value) && monthlyPeriodOptions.value.includes(yearAgoPeriod)) periods.push(yearAgoPeriod)
     await Promise.all(periods.map(ensureMonthlyRankingData))
   } catch (error) {
-    reportLoadError(error)
+    if (id === monthRequest) reportLoadError(error, context)
   } finally {
-    monthlyDataLoading.value = false
+    if (id === monthRequest) monthlyDataLoading.value = false
   }
 }
 
 async function ensureAnnualData() {
+  const id = ++yearRequest
+  const context = loadContext()
   annualDataLoading.value = true
   try {
     const year = selectedYear.value
@@ -1133,9 +1149,9 @@ async function ensureAnnualData() {
     }
     annualRankings.value = nextRankings
   } catch (error) {
-    reportLoadError(error)
+    if (id === yearRequest) reportLoadError(error, context)
   } finally {
-    annualDataLoading.value = false
+    if (id === yearRequest) annualDataLoading.value = false
   }
 }
 
@@ -1947,7 +1963,17 @@ async function ensureNodeDetailIndex() {
   await nodeDetailIndexRequest
 }
 
-async function loadNodeDetail(node: string) {
+let inFlightNode: { node: string; request: Promise<void> } | undefined
+function loadNodeDetail(node: string) {
+  if (inFlightNode?.node === node) return inFlightNode.request
+  const request = fetchNodeDetail(node).finally(() => {
+    if (inFlightNode?.request === request) inFlightNode = undefined
+  })
+  inFlightNode = { node, request }
+  return request
+}
+
+async function fetchNodeDetail(node: string) {
   const requestId = ++nodeDetailRequestId
   nodeDetailController?.abort()
   nodeDetailController = new AbortController()
@@ -1981,7 +2007,7 @@ async function loadNodeDetail(node: string) {
       }
     }
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === "AbortError")) throw error
+    if (requestId === nodeDetailRequestId && !(error instanceof DOMException && error.name === "AbortError")) throw error
   } finally {
     if (requestId === nodeDetailRequestId) nodeDetailLoading.value = false
   }
@@ -3393,7 +3419,13 @@ function reloadPage() {
   window.location.reload()
 }
 
-function reportLoadError(error: unknown) {
+let viewRequest = 0, monthRequest = 0, yearRequest = 0
+function loadContext() {
+  return JSON.stringify([viewRequest, selectedTag.value, selectedNode.value, selectedMember.value,
+    selectedPeriod.value, selectedYear.value, fromPeriod.value, toPeriod.value, grain.value, comparedTags.value])
+}
+function reportLoadError(error: unknown, context: string) {
+  if (context !== loadContext()) return
   loadError.value = error instanceof Error ? error.message : "当前数据加载失败"
 }
 
@@ -3523,6 +3555,7 @@ function ensureDefaultNodeDetail() {
 }
 
 async function loadActiveData() {
+  const id = ++viewRequest
   let key: string = activeTab.value
   if (activeTab.value === "overview") {
     if (overviewView.value === "trend") key = "overview-activity"
@@ -3545,11 +3578,13 @@ async function loadActiveData() {
     void ensureChartRuntime().catch(() => {})
   }
   if (loadedData.has(key)) {
+    tabLoading.value = false
     loadError.value = ""
     try {
       if (key === "topics") await ensureTopicRows()
       if (key === "nodes") await ensureNodesData()
       if (key === "overview-activity") await ensureOverviewActivityData()
+      if (id !== viewRequest) return
       normalizeKnownSelection(key)
       if (key === "topic-detail") ensureDefaultTopicDetail()
       if (key === "member-details") ensureDefaultMemberDetail()
@@ -3566,7 +3601,7 @@ async function loadActiveData() {
       }
       if (key === "member-details" && selectedMember.value) await loadMemberProfile(selectedMember.value)
     } catch (error) {
-      reportLoadError(error)
+      if (id === viewRequest) loadError.value = error instanceof Error ? error.message : "当前页面加载失败"
     }
     return
   }
@@ -3598,6 +3633,7 @@ async function loadActiveData() {
     } else if (key === "observations") {
       observations.value = await getJson("dynamic-observations.json")
     }
+    if (id !== viewRequest) return
     normalizeKnownSelection(key)
     if (key === "topic-detail") ensureDefaultTopicDetail()
     if (key === "topic-detail" && selectedTag.value) {
@@ -3613,9 +3649,9 @@ async function loadActiveData() {
     }
     loadedData.add(key)
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : "当前页面加载失败"
+    if (id === viewRequest) loadError.value = error instanceof Error ? error.message : "当前页面加载失败"
   } finally {
-    tabLoading.value = false
+    if (id === viewRequest) tabLoading.value = false
   }
 }
 
@@ -3636,6 +3672,7 @@ watch([
   memberEvolutionMetric, memberConcentrationLimit,
 ], async () => {
   if (applyingUrlState || loading.value) return
+  const context = loadContext()
   try {
     if (activeTab.value === "content" && contentView.value === "topics") {
       await ensureTopicRows()
@@ -3655,7 +3692,7 @@ watch([
     await renderActiveTab()
     syncDashboardUrl("replace")
   } catch (error) {
-    reportLoadError(error)
+    reportLoadError(error, context)
   }
 })
 watch([fromPeriod, toPeriod], () => {
@@ -3674,6 +3711,7 @@ watch(selectedTag, async () => {
   topicPeriodPosts.value = []
   topicPeriodComments.value = []
   topicPeriodCommentSummary.value = {}
+  const context = loadContext()
   try {
     if (activeTab.value === "content" && contentView.value === "topic-detail") {
       await Promise.all([loadTagDetail(selectedTag.value), loadTagComparisonDetails()])
@@ -3682,7 +3720,7 @@ watch(selectedTag, async () => {
     await nextTick()
     if (activeTab.value === "content" && contentView.value === "topic-detail") renderSelectedTopicTrend()
   } catch (error) {
-    reportLoadError(error)
+    reportLoadError(error, context)
   }
 })
 watch(selectedContentTerm, () => {
@@ -3692,6 +3730,7 @@ watch(selectedContentTerm, () => {
 })
 watch(comparedTags, async () => {
   if (applyingUrlState || loading.value) return
+  const context = loadContext()
   try {
     if (activeTab.value === "content" && contentView.value === "topic-detail") {
       await loadTagComparisonDetails()
@@ -3699,7 +3738,7 @@ watch(comparedTags, async () => {
       renderSelectedTopicTrend()
     }
   } catch (error) {
-    reportLoadError(error)
+    reportLoadError(error, context)
   }
 })
 watch(trendMetric, () => {
@@ -3722,6 +3761,7 @@ watch(selectedTopicDetailPeriod, async () => {
 })
 watch(selectedMember, async () => {
   if (applyingUrlState || loading.value) return
+  const context = loadContext()
   try {
     if (activeTab.value === "community") await loadMemberProfile(selectedMember.value)
     await nextTick()
@@ -3730,7 +3770,7 @@ watch(selectedMember, async () => {
       renderMemberDirection()
     }
   } catch (error) {
-    reportLoadError(error)
+    reportLoadError(error, context)
   }
 })
 watch([memberDirectionActivity, memberDirectionDimension], async () => {
@@ -3741,6 +3781,7 @@ watch([memberDirectionActivity, memberDirectionDimension], async () => {
 })
 watch(selectedNode, async () => {
   if (applyingUrlState || loading.value) return
+  const context = loadContext()
   selectedNodeDetailPeriod.value = ""
   nodePeriodPosts.value = []
   nodePeriodComments.value = []
@@ -3753,7 +3794,7 @@ watch(selectedNode, async () => {
       renderSelectedNodeTrend()
     }
   } catch (error) {
-    reportLoadError(error)
+    reportLoadError(error, context)
   }
 })
 watch(selectedNodeDetailPeriod, async () => {
@@ -3833,7 +3874,7 @@ onBeforeUnmount(() => {
 
 <template>
   <a class="skip-link" href="#dashboard-main">跳到主要内容</a>
-  <main id="dashboard-main" class="dashboard-shell" tabindex="-1">
+  <div class="dashboard-shell">
     <DashboardHeader
       :active-tab="activeTab"
       :tabs="loading ? [] : tabs"
@@ -3890,6 +3931,8 @@ onBeforeUnmount(() => {
       </p>
     </section>
 
+    <main id="dashboard-main" tabindex="-1">
+    <div id="dashboard-view" :role="activeSubtab ? 'tabpanel' : undefined" :aria-labelledby="activeSubtab ? `subtab-${activeSubtab}` : undefined">
     <LoadingState v-if="loading" label="正在加载看板数据" retry @retry="reloadPage" />
     <LoadingState v-else-if="loadError" :label="loadError" retry @retry="overview.periods.length ? retryActiveData() : reloadPage()" />
     <LoadingState v-else-if="tabLoading" label="正在加载当前页面" />
@@ -4266,7 +4309,9 @@ onBeforeUnmount(() => {
 
     <AboutView v-else-if="activeTab === 'about'" :summary="aboutSummary" @catalog="openCatalog" />
 
-  </main>
+    </div>
+    </main>
+  </div>
   <BackToTop />
   <DashboardFooter :year="footerYear" @about="openAbout" />
 </template>
