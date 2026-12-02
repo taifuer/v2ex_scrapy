@@ -12,8 +12,8 @@
     "comments.invalid_number": 0,
     "comments.invalid_time": 0,
     "comments.unknown_thanks": 0,
-    "severe_comment_gaps.topics": 303,
-    "severe_comment_gaps.comments": 1298
+    "severe_comment_gaps.topics": 304,
+    "severe_comment_gaps.comments": 1301
   },
   "reviewed_adjustments": [
     {
@@ -54,6 +54,18 @@
       "added_topics": 1,
       "added_reply_snapshot_shortfall": 1,
       "note": "Both authenticated HTML pages returned exactly the 100 stored comment IDs; raw reply row counts also match the parser. The reason for the unavailable reply is not established. The snapshot and all other quality limits are unchanged."
+    },
+    {
+      "reviewed_at": "2026-12-03T07:40:04+08:00",
+      "topic_id": 1260817,
+      "reply_snapshot": 102,
+      "stored_comments": 99,
+      "visible_page_counts": [97, 2],
+      "visible_missing_from_database": 0,
+      "stored_not_returned": 0,
+      "added_topics": 1,
+      "added_reply_snapshot_shortfall": 3,
+      "note": "Both pages were re-read. Their HTML reply IDs, parsed IDs and 99 stored IDs matched exactly; the page still reported 102 replies. The cause of the difference is unknown."
     }
   ],
   "identity_baseline_at": "2026-10-02T22:40:04+08:00",
@@ -361,7 +373,8 @@
       "1231874": 20,
       "1238540": 21,
       "1248902": 17,
-      "1249204": 1
+      "1249204": 1,
+      "1260817": 3
     },
     "topics.empty_title": {
       "87443": 1,
