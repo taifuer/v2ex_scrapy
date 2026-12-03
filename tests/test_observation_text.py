@@ -1,6 +1,6 @@
 import unittest
 
-from analysis.builders.observation_text import change_text, discussion_interpretation
+from analysis.builders.observation_text import change_text, discussion_title
 
 
 class ObservationTextTest(unittest.TestCase):
@@ -9,11 +9,9 @@ class ObservationTextTest(unittest.TestCase):
         self.assertEqual(change_text(80, 100), "减少 20.0%")
         self.assertEqual(change_text(100, 100), "基本持平")
         self.assertEqual(change_text(0, 0), "仍为零")
-        self.assertNotIn("%", change_text(10, 0))
+        self.assertEqual(change_text(10, 0), "从零增至 10")
 
-    def test_interpretation_does_not_keep_old_direction_after_reversal(self):
-        self.assertIn("帖子数量减少", discussion_interpretation(80, 100, 20, 10))
-        self.assertIn("帖子数量增加", discussion_interpretation(120, 100, 10, 20))
-        self.assertNotIn("帖子数量减少", discussion_interpretation(120, 100, 20, 10))
-        self.assertIn("不能据此判断", discussion_interpretation(80, 100, 20, 10))
-        self.assertNotIn("但单帖评论", discussion_interpretation(120, 100, 10, 20))
+    def test_title_tracks_both_directions_and_falls_back_when_they_move_together(self):
+        self.assertEqual(discussion_title(80, 100, 20, 10), "帖子减少，同期评论与发帖之比提高")
+        self.assertEqual(discussion_title(120, 100, 10, 20), "帖子增加，同期评论与发帖之比降低")
+        self.assertEqual(discussion_title(120, 100, 20, 10), "前后五年的帖子与评论规模")

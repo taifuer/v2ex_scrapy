@@ -112,7 +112,7 @@ onMounted(() => emit("ready"))
           <div id="node-detail-trend" class="chart compact-chart"></div>
           <TrendDataTable chart-id="node-detail-trend" :periods="periodOptions" :selected-period="selectedPeriod" @select="emit('update:selectedPeriod', $event)" />
         </section>
-        <p class="topic-detail-scope-note detail-history-note"><strong>历史关联 · 不随时间筛选变化</strong>{{ formatNumber(detail.total) }} 个相关帖子；话题、标题关键词和用户均按帖子数统计。</p>
+        <p class="topic-detail-scope-note detail-history-note"><strong>全历史关联</strong>{{ formatNumber(detail.total) }} 个相关帖子；话题、标题关键词和用户均按帖子数统计。</p>
         <RankedColumns :columns="columns" scope="全历史" @select="(item) => emit('select', item)" />
         <section id="node-representative-posts" class="topic-detail-posts node-detail-posts representative-posts-anchor">
           <header class="content-section-header">
@@ -149,7 +149,7 @@ onMounted(() => emit("ready"))
                 <div><dt>感谢</dt><dd>{{ formatKnownNumber(post.thank_count) }}</dd></div>
               </dl>
             </article>
-            <p v-if="!postSource.length" class="empty-state compact-empty">该节点在所选时间范围内暂无代表帖子。</p>
+            <p v-if="!postSource.length" class="empty-state compact-empty">{{ node === 'promotions' ? '代表帖子榜排除推广节点。' : '该节点在所选时间范围内暂无代表帖子。' }}</p>
             <footer v-else-if="postCount > pageSize" class="ranking-pagination detail-pagination">
               <span>共 {{ formatNumber(postCount) }} 帖 · 第 {{ postPage }} / {{ postPageCount }} 页</span>
               <nav aria-label="节点代表帖子分页">
@@ -162,7 +162,6 @@ onMounted(() => emit("ready"))
               </nav>
             </footer>
           </div>
-          <p v-if="node === 'promotions'" class="method-note representative-note">推广节点保留规模与结构统计，但不输出代表帖子。</p>
         </section>
         <RepresentativeComments
           :comments="periodComments"

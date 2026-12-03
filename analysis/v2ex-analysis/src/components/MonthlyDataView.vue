@@ -77,7 +77,7 @@ function metricNote(metric: any) {
 
 const periodNoun = computed(() => props.periodType === "year" ? "年" : "月")
 const metricLabels = { topics: "帖子", comments: "评论", members: "新增成员", authors: "发帖用户",
-  commenters: "评论用户", favorites: "收藏", thanks: "帖子感谢", commentsPerTopic: "评论 / 帖子" }
+  commenters: "评论用户", favorites: "收藏", thanks: "帖子感谢", commentsPerTopic: "同期评论 / 帖子" }
 const periodViewLabel = computed(() => props.periodType === "year" ? "年度" : "月度")
 const reportLabel = computed(() => props.periodType === "year" ? "社区年报" : "社区月报")
 const previousPeriodLabel = computed(() => props.periodType === "year" ? "上一年" : "上个月")
@@ -133,7 +133,7 @@ function postMetric(post: any) {
         <span class="section-eyebrow">{{ reportLabel }}</span>
         <h2>{{ formatPeriod(selectedPeriod) }}数据<span v-if="profile?.periodNote" class="period-status">（{{ profile.periodNote }}）</span></h2>
         <p v-if="periodType === 'year'">集中查看年度规模、成员参与、热门话题、热门标题关键词、热门节点与代表帖子；未满年度按相同月份范围同比。</p>
-        <p v-else-if="profile?.incomplete">集中查看进行中月份截至当前数据日的累计情况；由于月份尚未结束，不计算环比和同比。</p>
+        <p v-else-if="profile?.incomplete">本月展示截至当前数据日的累计值。</p>
         <p v-else>集中查看单月规模、成员参与、热门话题、热门标题关键词、热门节点与代表帖子；变化率分别与上月和上年同月比较。</p>
       </div>
       <div class="month-navigation" :aria-label="`${periodNoun}份选择`">
@@ -162,7 +162,6 @@ function postMetric(post: any) {
           :note="metricNote(profile.metrics[key])"
           :down="profile.metrics[key][periodType === 'year' ? 'yearDelta' : 'monthDelta'] < 0" compact />
       </div>
-      <p class="method-note">评论和帖子分别按各自发布时间统计，两者之比不等于本期帖子的平均回复数。</p>
 
       <section v-if="profile.events.length" class="period-events">
         <strong>{{ periodType === 'year' ? '年度事件' : '当月事件' }}</strong>

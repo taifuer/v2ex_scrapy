@@ -12,7 +12,7 @@ const emit = defineEmits<{ about: [] }>()
         <a href="https://github.com/taifuer/v2ex_scrapy" target="_blank" rel="noreferrer">V2EX 看板</a>
       </span>
       <span class="dashboard-footer-separator" aria-hidden="true">·</span>
-      <span class="dashboard-footer-item">数据来源 <a href="https://v2ex.com/" target="_blank" rel="noreferrer">V2EX</a>，内容仅供参考</span>
+      <span class="dashboard-footer-item">数据来源 <a href="https://v2ex.com/" target="_blank" rel="noreferrer">V2EX</a></span>
       <span class="dashboard-footer-separator" aria-hidden="true">·</span>
       <span class="dashboard-footer-item"><a href="?tab=about" @click.prevent="emit('about')">关于本站</a></span>
     </div>

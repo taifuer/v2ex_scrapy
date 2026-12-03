@@ -223,7 +223,7 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(posts[0]["selection"], "人工选取")
         self.assertIn("excerpt", posts[0])
         self.assertNotIn("excerpt", posts[1])
-        self.assertIn("未能核实", posts[1]["note"])
+        self.assertEqual(posts[1]["note"], "")
 
     def test_missing_cases_and_database_do_not_create_files_or_placeholders(self):
         missing = self.public_dir / "absent.sqlite"
@@ -309,7 +309,7 @@ class PresentationTest(unittest.TestCase):
         self.assertNotIn("metrics", slide)
         self.assertIn("全期 30", slide["summary"])
         self.assertIn("7 个提到额度、5 个提到重置", slide["summary"])
-        self.assertIn("未计算", slide["note"])
+        self.assertIn("同一标题同时提到 Codex 和该词", slide["note"])
         self.assertEqual(len(list(self.public_dir.glob("*.json"))), 2)
 
     def test_cooccurrence_outside_window_or_inconsistent_total_is_not_relabelled(self):
@@ -321,7 +321,7 @@ class PresentationTest(unittest.TestCase):
                 slide = self.build()["slides"][SLIDE_IDS.index("ai-tools")]
                 self.assertNotIn("metrics", slide)
                 self.assertNotIn("共现", slide["summary"])
-                self.assertIn("未展示", slide["note"])
+                self.assertNotIn("共现", slide["note"])
 
     def test_selected_comment_requires_verified_prose_and_an_in_scope_date(self):
         self.add_post(437760, period="2018-03")
@@ -451,7 +451,7 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(chart["series"][0]["values"][:2], [189 * 5 + 8 * 2, 189 * 2 + 8 * 10])
         city = result["slides"][SLIDE_IDS.index("cities")]
         self.assertIn("2026 年 1-8 月，上海 80 帖", city["summary"])
-        self.assertIn("不代表用户所在地", city["note"])
+        self.assertIn("每万篇同期帖子", city["note"])
         trend = result["charts"]["city_evolution"]
         self.assertEqual(trend["unit"], "帖/万帖")
         self.assertEqual(trend["series"][0]["values"][-1], 20)
@@ -509,7 +509,7 @@ class PresentationTest(unittest.TestCase):
         text = result["slides"][SLIDE_IDS.index("creation")]["summary"]
         self.assertIn("16→32 帖", text)
         self.assertIn("每万帖 20.0→40.0", text)
-        self.assertIn("不能直接归因于 AI", text)
+        self.assertIn("项目发布、推荐与求助", text)
         self.overview["periods"] = [row for row in self.overview["periods"] if row["period"] != "2025-03"]
         self.assertNotIn("同月比较", self.build()["slides"][SLIDE_IDS.index("creation")]["summary"])
 
@@ -520,7 +520,7 @@ class PresentationTest(unittest.TestCase):
         self.assertNotIn("city_totals", result["charts"])
         self.assertNotIn("city_evolution", result["charts"])
         self.assertNotIn("panels", result["slides"][SLIDE_IDS.index("cities")])
-        self.assertIn("暂不展示排名", result["slides"][SLIDE_IDS.index("cities")]["summary"])
+        self.assertIn("暂无这五个城市的标题记录", result["slides"][SLIDE_IDS.index("cities")]["summary"])
 
     def test_scale_is_loaded_read_only_from_public_json_or_explicit_input(self):
         path = self.public_dir / "dynamic-scale-distribution.json"
@@ -548,7 +548,7 @@ class PresentationTest(unittest.TestCase):
                 result = self.build(scale=scale)
                 for index, chart in ((SLIDE_IDS.index("scope"), "favorite_scale"),):
                     self.assertEqual(result["slides"][index]["type"], "facts")
-                    self.assertIn("没有匹配", result["slides"][index]["summary"])
+                    self.assertIn("暂无互动规模分布", result["slides"][index]["summary"])
                     self.assertNotIn(chart, result["charts"])
                     self.assertNotIn("chart", result["slides"][index])
                     self.assertNotIn("metrics", result["slides"][index])
@@ -726,7 +726,7 @@ class PresentationTest(unittest.TestCase):
         comment = self.build()["slides"][SLIDE_IDS.index("topic-structure")]["comments"][0]
         self.assertEqual(comment["label"], "调侃")
         self.assertIn("Linux", comment["note"])
-        self.assertIn("设备持有率", comment["note"])
+        self.assertIn("同帖第 8 楼", comment["note"])
         self.assertIsNone(comment["thanks"])
         self.assertEqual(comment["date"], "2017-01-15")
         self.assertEqual(comment["url"], "https://www.v2ex.com/t/335687#r_3972029")

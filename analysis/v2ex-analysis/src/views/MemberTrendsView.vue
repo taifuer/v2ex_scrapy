@@ -58,8 +58,8 @@ onMounted(() => emit("ready"))
       </header>
       <div id="member-evolution" class="chart evolution-heatmap" :style="evolutionChartStyle"></div>
       <RankedColumns :columns="rankingColumns" @select="selectItem" />
+      <p class="chart-caption">三组榜单按全历史累计值列出前 10 位成员。感谢榜排除感谢数异常的账号 usdc。</p>
     </article>
-    <p class="method-note member-ranking-note">三组累计 Top 10 榜单使用全部历史公开数据，不受时间筛选影响；成员演变使用所选时间范围。账号 usdc 的评论感谢值明显异常，已从累计感谢榜排除，汇总指标仍保留数据库原始值。</p>
     <article id="member-growth-panel" class="analysis-block full section-anchor">
       <header><h2>成员增长与参与</h2><p>新增成员按公开档案中的注册时间统计，发帖用户和评论用户按当月实际内容去重。</p></header>
       <div id="member-trend" class="chart tall"></div>

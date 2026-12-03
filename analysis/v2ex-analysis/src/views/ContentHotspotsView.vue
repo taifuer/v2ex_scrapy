@@ -1232,7 +1232,7 @@ onBeforeUnmount(() => {
           </header>
           <div id="content-hotspot-heatmap" class="chart content-hotspot-heatmap" :style="{ height: `${Math.max(360, 112 + topLimit * 30)}px` }"></div>
           <RankedColumns :columns="contentEvolutionColumns" @select="selectRankedItem" />
-          <p class="method-note">颜色表示相关帖子数。区间热门关键词按所选时间范围累计；上升和下降关键词比较筛选结束月份之前的最近 12 个完整月与此前 12 个月的帖子占比变化，并要求至少包含 20 个相关帖子。GPT、Agent 等关键词组按帖子去重，组内关键词仍可搜索和对比。标题分词过滤问句模板与部分泛词，并排除推广节点；不分析正文或评论语义。人工确认且达到最低出现次数的关键词可在详情中搜索，但不改变各期排名。点击条目可查看标题关键词详情。</p>
+          <p class="chart-caption">热门关键词按所选区间的帖子数排序。上升和下降比较最近 12 个完整月与此前 12 个月的帖子占比，以所选结束月份为准，至少需有 20 个相关帖子。</p>
         </article>
 
         <StageHotspots
@@ -1288,7 +1288,7 @@ onBeforeUnmount(() => {
               empty-text="暂无符合展示条件的关键词"
               @select="selectTerm"
             />
-            <p class="method-note content-group-note">同一帖子在单个板块内只计一次，但一个标题可以进入多个板块，因此各板块数量不能相加。关键词至少涉及 3 个帖子且达到板块帖子数的 1%，或累计达到 100 个帖子时显示。推广、交易和免费赠送等节点已排除。</p>
+            <p class="chart-caption">板块内按帖子去重，同一标题可归入多个板块。展示至少涉及 3 帖且占板块 1% 的关键词，以及累计达到 100 帖的关键词。推广、交易和免费赠送等节点除外。</p>
           </article>
         </DeferredSection>
       </template>
@@ -1308,14 +1308,14 @@ onBeforeUnmount(() => {
           </div>
           <section class="topic-detail-trend">
             <DetailTrendHeader :model-value="trendMetric" :title="selectedTerm" @update:model-value="emit('update:trendMetric', $event)">
-              只统计标题分词，不含正文和评论。占比以同期有效帖子中有标题且不在推广节点的帖子为基数。点击主关键词的圆点可查看该期代表帖子。
+              占比为标题命中该词的帖子数除以同期有标题的有效帖子数，推广节点除外。点击主关键词的圆点可查看该期代表帖子。
               <template #comparison><ComparisonSelect v-model="comparedTermsModel" label="对比关键词" :options="comparisonOptions" :exclude="[selectedTerm]" :suggested-values="comparisonSuggestedValues" :loading="comparisonLoading" /></template>
             </DetailTrendHeader>
             <p v-if="comparisonError" class="comparison-error">{{ comparisonError }}</p>
             <div id="content-term-trend" class="chart compact-chart"></div>
             <TrendDataTable chart-id="content-term-trend" :metric="trendMetric" :periods="detailPeriodOptions" :selected-period="selectedPeriod" @select="emit('update:selectedPeriod', $event)" />
           </section>
-          <p class="topic-detail-scope-note detail-history-note"><strong>历史关联 · 不随时间筛选变化</strong>{{ formatNumber(detail.total) }} 个帖子{{ detailMatchDescription }}。{{ detailFamilyDescription }}标题共现按同一标题包含两个词的帖子数计算；关联话题来自帖子原始标签，每栏最多 20 项。</p>
+          <p class="topic-detail-scope-note detail-history-note"><strong>全历史关联</strong>{{ formatNumber(detail.total) }} 个帖子{{ detailMatchDescription }}。{{ detailFamilyDescription }}标题共现按同一标题包含两个词的帖子数计算；关联话题来自帖子原始标签。</p>
           <div v-if="relationOptions.length" class="content-relation-toolbar">
             <span>关联数据</span>
             <div class="segmented compact-segmented" aria-label="关键词关联维度">

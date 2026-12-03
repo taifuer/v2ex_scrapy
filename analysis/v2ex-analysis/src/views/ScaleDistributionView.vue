@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
       </div>
 
       <p class="distribution-scope-note">
-        未知互动值不按 0 计入。评论感谢分布和成员获感谢榜排除异常账号 {{ data.metadata.excluded_thank_users.join("、") }}，不影响评论总量。横轴为累计值，纵轴为对象数（对数刻度）；柱顶显示数量和占比。参与用户按发帖或评论账号去重，与按公开档案统计的新增成员不同。
+        参与用户按发帖或评论账号去重。互动占比以已知值为基数；评论感谢分布和成员获感谢榜排除异常账号 {{ data.metadata.excluded_thank_users.join("、") }}。纵轴为对数刻度，柱顶标注数量和占比。
       </p>
 
       <div class="distribution-grid">

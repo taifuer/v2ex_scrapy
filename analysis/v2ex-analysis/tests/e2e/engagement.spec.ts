@@ -20,7 +20,7 @@ test("supports composite engagement ranking with pagination and URL state", asyn
   await expect.poll(() => new URL(page.url()).searchParams.get("postSort")).toBe("score")
   await expect(posts.locator(".content-list-row").first()).toHaveAttribute("href", `https://www.v2ex.com/t/${scores[0].id}`)
   await expect(posts.locator(".content-list-value").first()).toHaveText(`${formatNumber(scores[0].value, 1)} 分`)
-  await expect(posts.locator(".method-note")).toContainText("综合得分")
+  await expect(posts.locator("header .score-formula")).toContainText("收藏 × 3 + 感谢 × 5")
   await pagination.getByRole("button", { name: "20", exact: true }).click()
   await page.reload()
   await expect(controls.locator(".active")).toHaveText("综合")
@@ -28,7 +28,7 @@ test("supports composite engagement ranking with pagination and URL state", asyn
   await expect(posts.locator(".content-list-row").first()).toHaveAttribute("href", `https://www.v2ex.com/t/${scores[190].id}`)
   await controls.getByRole("button", { name: "收藏", exact: true }).click()
   await expect(posts.locator(".ranking-pagination > span")).toHaveText("Top 200 · 第 1 / 20 页")
-  await expect(posts.locator(".method-note")).toHaveCount(0)
+  await expect(posts.locator(".score-formula")).toHaveCount(0)
   await expect.poll(() => new URL(page.url()).searchParams.get("postSort")).toBeNull()
 })
 

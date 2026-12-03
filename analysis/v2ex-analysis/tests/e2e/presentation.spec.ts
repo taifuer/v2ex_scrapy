@@ -154,15 +154,15 @@ test("explains city rankings and only shows recruitment context with matching co
   await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", "cities")
   await expect(page.locator(".deck-distributions h3")).toHaveText(["累计提及", "年度频率"])
   await expect(page.locator(".deck-distributions canvas")).toHaveCount(2)
-  await expect(page.locator(".deck-note")).toContainText("不代表用户所在地")
+  await expect(page.locator(".deck-note")).toContainText("每万篇同期帖子")
   await checkRecruitmentContext("cities", ["来自招聘节点的比例"])
   expect(slides.some(slide => slide.id === "conclusion")).toBe(false)
   await page.goto(`${entry}&slide=keyword-timeline`)
   await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", "keyword-timeline")
-  await checkRecruitmentContext("keyword-timeline", ["来自招聘节点", "不能直接等同于语言使用减少"])
+  await checkRecruitmentContext("keyword-timeline", ["来自招聘节点", "%"])
   await page.goto(`${entry}&slide=creation`)
   await expect(page.locator(".deck-heading")).toContainText("同月比较")
-  await expect(page.locator(".deck-heading")).toContainText("不能直接归因于 AI")
+  await expect(page.locator(".deck-heading")).toContainText("每万帖")
 })
 
 test("keeps population order and evidence alongside a readable chart", async ({ page }) => {

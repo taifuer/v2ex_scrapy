@@ -55,7 +55,7 @@ onMounted(() => emit("ready"))
           <span>{{ index + 1 }}</span><button class="insight-action" @click="emit('openDetail', item.node)">{{ item.label }}</button>
           <strong>+{{ formatNumber(item.delta) }}</strong><em>{{ formatPercent(item.growth || 0, true) }}</em>
         </div>
-        <p class="rank-note">仅统计当前不少于 500 个帖子且上一周期不少于 200 个帖子的节点，并按新增帖子数排序。</p>
+        <p class="rank-note">本期至少 500 帖、上期至少 200 帖的节点，按发帖增量排序。</p>
       </article>
       <article class="rank-panel">
         <h3>高回复节点</h3>
@@ -63,7 +63,7 @@ onMounted(() => emit("ready"))
           <span>{{ index + 1 }}</span><button class="insight-action" @click="emit('openDetail', item.node)">{{ item.label }}</button>
           <strong>{{ item.intensity.toFixed(1) }} 回复/帖子</strong><em>{{ formatNumber(item.count) }} 帖子</em>
         </div>
-        <p class="rank-note">仅统计当前不少于 1,000 个帖子的节点，减少小节点偶发热门帖的影响。</p>
+        <p class="rank-note">本期至少 1,000 帖的节点，按平均回复数排序。</p>
       </article>
     </div>
   </section>

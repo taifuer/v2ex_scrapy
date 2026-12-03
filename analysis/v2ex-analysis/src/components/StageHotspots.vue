@@ -35,7 +35,7 @@ function rangeLabel(item: StageHotspot) {
   <article :id="id" class="analysis-block full stage-hotspots section-anchor">
     <header>
       <h2>阶段热点</h2>
-      <p>识别{{ entityLabel }}在所选时间范围内相对自身过去水平明显升高、且达到最低帖子量的阶段，用于定位关注转折，不推断事件原因或讨论态度。</p>
+      <p>列出所选区间内帖子数达到门槛、且占比较自身历史水平明显上升的{{ entityLabel }}。</p>
     </header>
     <div v-if="items.length" class="stage-hotspot-list">
       <div v-for="(item, index) in items" :key="item.key" class="stage-hotspot-row">

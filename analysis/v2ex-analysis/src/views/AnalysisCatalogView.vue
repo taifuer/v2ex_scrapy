@@ -304,7 +304,7 @@ onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateMobileSta
       </div>
 
       <p class="catalog-scope">
-        当前显示 {{ formatNumber(filteredEntries.length) }} 个{{ typeLabels[type] }}，右侧为{{ countLabels[type] }}数。板块可以交叉，不代表互斥分类；这里只展示看板已提供详情的项目。
+        共 {{ formatNumber(filteredEntries.length) }} 个{{ typeLabels[type] }}，右侧为{{ countLabels[type] }}数。同一项可归入多个板块。
       </p>
 
       <div v-if="loading" class="loading compact-loading"><span class="loading-spinner"></span></div>

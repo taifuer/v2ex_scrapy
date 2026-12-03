@@ -108,7 +108,7 @@ const memberCommentsLoading = ref(false)
 const memberPostsExpanded = ref(false)
 const memberCommentsExpanded = ref(false)
 const engagement = shallowRef<any>({ rows: [], top_posts: {}, top_comments: [] })
-const observations = shallowRef<any>({ metadata: {}, headline: { metrics: [] }, observations: [], notes: [] })
+const observations = shallowRef<any>({ metadata: {}, headline: { metrics: [] }, observations: [] })
 const loadedData = new Set<string>()
 const contentView = ref<ContentView>("topics")
 const overviewView = ref<OverviewView>("trend")
@@ -3927,7 +3927,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <p v-if="selectedRangeIncludesIncomplete" class="incomplete-period-note">
-        {{ toPeriod }} 为进行中数据（{{ incompleteRangeNote }}）；累计值可用于预览，不参与环比、同比及升降趋势判断。
+        {{ toPeriod }} 为进行中月份（{{ incompleteRangeNote }}），当前展示累计值。
       </p>
     </section>
 
@@ -4033,7 +4033,7 @@ onBeforeUnmount(() => {
             <div id="topic-detail-trend" class="chart compact-chart"></div>
             <TrendDataTable chart-id="topic-detail-trend" :metric="trendMetric" :periods="topicDetailPeriodOptions" :selected-period="selectedTopicDetailPeriod" @select="selectedTopicDetailPeriod = $event" />
           </section>
-          <p class="topic-detail-scope-note detail-history-note"><strong>历史关联 · 不随时间筛选变化</strong>{{ formatNumber(selectedTagDetail.total) }} 个相关帖子。话题来自原始标签，关键词来自标题；各项按帖子数统计，每栏最多 20 项。</p>
+          <p class="topic-detail-scope-note detail-history-note"><strong>全历史关联</strong>{{ formatNumber(selectedTagDetail.total) }} 个相关帖子。话题来自原始标签，关键词来自标题；各项按帖子数统计。</p>
           <div class="content-relation-toolbar">
             <span>关联数据</span>
             <div class="segmented compact-segmented" aria-label="话题关联维度">
@@ -4044,7 +4044,7 @@ onBeforeUnmount(() => {
           <RankedColumns :columns="topicDetailRankingColumns" scope="全历史" @select="selectRankedItem" />
           <section id="topic-representative-posts" class="topic-detail-posts representative-posts-anchor">
             <header class="content-section-header">
-              <div><h3>{{ topicDetailPostsTitle }}</h3><p>{{ topicDetailPostsDescription }}</p></div>
+              <div><h3>{{ topicDetailPostsTitle }}</h3><p>{{ topicDetailPostsDescription }}推广节点除外。</p></div>
               <PeriodSelect
                 v-model="selectedTopicDetailPeriod"
                 class="topic-post-period-select"
@@ -4085,7 +4085,6 @@ onBeforeUnmount(() => {
                 </nav>
               </footer>
             </div>
-            <p class="method-note representative-note">代表帖子已排除“推广”（promotions）节点；该过滤不影响全站帖子、节点和互动统计。</p>
           </section>
           <RepresentativeComments
             :comments="topicPeriodComments"
@@ -4185,7 +4184,7 @@ onBeforeUnmount(() => {
     <section v-else-if="activeTab === 'community' && communityView === 'member-detail'" class="view-section">
       <article v-if="selectedMember" id="member-profile" class="analysis-block full member-profile-block">
         <header class="block-header-with-control">
-          <div><h2>成员详情：{{ selectedMember }}</h2><p>仅显示部分活跃成员；基于公开发帖、评论和感谢记录描述社区参与，不推断个人属性、职业或立场。</p></div>
+          <div><h2>成员详情：{{ selectedMember }}</h2><p>展示部分活跃成员的公开发帖、评论和收到的感谢。</p></div>
           <div class="detail-actions topic-detail-actions">
             <SearchSelect v-model="selectedMember" class="member-detail-select" label="选择成员" icon="user" hide-label :options="memberSearchOptions" />
             <a :href="memberUrl(selectedMember)" target="_blank" rel="noreferrer">V2EX 主页</a>
@@ -4207,7 +4206,7 @@ onBeforeUnmount(() => {
           </section>
           <section class="member-direction-panel">
             <header class="block-header-with-control">
-              <div><h3>参与方向变化</h3><p>按年度展示发帖或评论所涉及的 Top 10。评论按参与过的不同帖子计数，标题关键词来自帖子标题，不分析评论正文。</p></div>
+              <div><h3>参与方向变化</h3><p>按年度展示发帖或评论所涉及的 Top 10。评论按参与过的帖子去重，关键词取自这些帖子的标题。</p></div>
               <div class="member-direction-controls">
                 <div class="segmented compact-segmented" aria-label="成员参与行为">
                   <button :class="{ active: memberDirectionActivity === 'topics' }" @click="memberDirectionActivity = 'topics'">发帖</button>
@@ -4223,7 +4222,7 @@ onBeforeUnmount(() => {
             <div v-if="memberDirectionHasData" id="member-direction" class="chart member-direction-chart"></div>
             <p v-else class="empty-state compact-empty">当前成员在所选年份内暂无对应参与方向数据。</p>
           </section>
-          <p class="member-profile-scope-note detail-history-note"><strong>历史累计 · 不随时间筛选变化</strong>参与节点、发帖话题、标题关键词和代表内容均使用历史数据。关键词按帖子数统计；代表评论至少获得 3 次感谢。</p>
+          <p class="member-profile-scope-note detail-history-note"><strong>全历史参与</strong>节点分别按发帖数和评论数排名，话题和标题关键词按发帖数排名；代表评论至少获得 3 次感谢。</p>
           <RankedColumns :columns="memberProfileRankingColumns" scope="全历史" @select="selectRankedItem" />
           <section class="topic-detail-posts member-profile-posts">
             <header class="content-section-header">

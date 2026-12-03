@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
           </div>
           <PresentationRanking v-else-if="slide.type === 'chart' && slide.posts?.length" class="deck-chart-cases" :posts="slide.posts" :node-label="props.nodeLabel" />
           <a v-for="comment in slide.type === 'chart' ? slide.comments : []" :key="comment.id" class="deck-comment" :href="comment.url" target="_blank" rel="noreferrer">
-            <div><span>{{ comment.label || '评论原文' }}</span><h3 v-if="comment.topic_title">{{ comment.topic_title }}</h3><blockquote>{{ comment.text }}</blockquote><p>{{ comment.note }}</p></div>
+            <div><span>{{ comment.label || '评论原文' }}</span><h3 v-if="comment.topic_title">{{ comment.topic_title }}</h3><blockquote>{{ comment.text }}</blockquote><p v-if="comment.note">{{ comment.note }}</p></div>
             <small>{{ comment.username }} · {{ comment.date }}<br>感谢 {{ comment.thanks?.toLocaleString('zh-CN') ?? '未知' }} · #{{ comment.topic_id }}</small>
           </a>
           <section v-if="slide.findings?.length" class="deck-findings" aria-label="数据解读">

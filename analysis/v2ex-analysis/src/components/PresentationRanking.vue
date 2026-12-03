@@ -32,7 +32,7 @@ const items = computed(() => props.comments?.map(comment => ({
         <h3><a :href="item.url" target="_blank" rel="noreferrer">{{ item.title }}</a></h3>
         <blockquote v-if="item.quote">{{ item.quote }}</blockquote>
       </div>
-      <p class="deck-ranking-note">{{ item.note }}</p>
+      <p v-if="item.note" class="deck-ranking-note">{{ item.note }}</p>
       <footer>
         <strong v-if="ranked" class="deck-rank-value">{{ formatKnownNumber(item.value ?? undefined) }}<span>{{ item.metric }}</span></strong>
         <small>{{ item.context }} · #{{ item.topicId }}</small>

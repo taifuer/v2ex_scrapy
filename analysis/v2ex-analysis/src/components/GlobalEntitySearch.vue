@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </section>
-            <p>按最近 12 个完整月份的相关帖子数排序；仅覆盖看板已收录内容，不是 V2EX 全文搜索。</p>
+            <p>搜索范围为看板已收录的话题、标题关键词、节点和成员。近期热门按最近 12 个完整月的相关帖子数排序。</p>
             <button class="global-search-catalog" type="button" @click="browseCatalog">查看所有收录话题、关键词和节点</button>
           </div>
           <div v-if="query.trim()" id="global-search-list" class="global-search-matches" role="listbox" aria-label="搜索结果">

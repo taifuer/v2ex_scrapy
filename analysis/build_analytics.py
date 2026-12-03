@@ -958,7 +958,7 @@ def build_observation_output(
     content_rows: list[list],
     scale: dict | None = None,
 ) -> dict:
-    from analysis.builders.observation_text import change_text, discussion_interpretation
+    from analysis.builders.observation_text import change_text, discussion_title
 
     complete = [
         row for row in overview["periods"]
@@ -980,7 +980,6 @@ def build_observation_output(
     previous_topics = total(previous, "topic_count")
     current_comments = total(current, "comment_count")
     previous_comments = total(previous, "comment_count")
-    topic_change = percent_change(current_topics, previous_topics)
     comment_change = percent_change(current_comments, previous_comments)
     current_density = current_comments / current_topics
     previous_density = previous_comments / previous_topics
@@ -1184,8 +1183,7 @@ def build_observation_output(
             ),
             "interpretation": (
                 f"城市与生活话题{change_text(current_home, previous_home)}。"
-                "这不是技术内容消失，而是社区从通用语言、开发和求职问题，扩展到 AI 工具、产品实践、数字消费与生活经验。"
-                "话题板块允许重叠，适合观察方向变化，不能相加为全站占比。"
+                "社区讨论从开发和求职延伸到 AI 工具、产品实践、数字消费与生活经验。"
             ),
             "evidence": "话题板块对比",
             "confidence": "高",
@@ -1199,18 +1197,13 @@ def build_observation_output(
         {
             "id": "decade-shift",
             "category": "规模与参与",
-            "title": ("帖子减少，同期评论与发帖之比提高"
-                      if topic_change < 0 and current_density > previous_density
-                      else "帖子与评论的规模变化需要分别观察"),
+            "title": discussion_title(current_topics, previous_topics, current_density, previous_density),
             "summary": (
                 f"{current_start} 至 {current_end} 共发布 {analysis_topics:,} 个帖子、产生 {analysis_comments:,} 条评论；"
                 f"后 5 年帖子数较前 5 年{change_text(current_topics, previous_topics)}，"
                 f"评论数{change_text(current_comments, previous_comments)}。"
             ),
-            "interpretation": (
-                f"同期评论数与发帖数之比由 {previous_density:.1f} 变为 {current_density:.1f}。"
-                + discussion_interpretation(current_topics, previous_topics, current_density, previous_density)
-            ),
+            "interpretation": f"同期评论数与发帖数之比由 {previous_density:.1f} 变为 {current_density:.1f}。",
             "evidence": "数据事实",
             "confidence": "高",
             "stats": [
@@ -1223,15 +1216,14 @@ def build_observation_output(
         {
             "id": "invitation-system",
             "category": "成员变化",
-            "title": "邀请码制度构成清晰的成员增长断点",
+            "title": "邀请码实施前后的新增成员变化",
             "summary": (
                 f"邀请码实施前 12 个月平均每月新增 {members_before:,.0f} 人，之后 12 个月为 "
                 f"{members_after:,.0f} 人，{change_text(members_after, members_before)}。"
             ),
             "interpretation": (
                 f"同期帖子和评论月均值仅分别变化 {topics_after_change:.1f}% 和 {comments_after_change:.1f}%。"
-                "对照 2024-05-06 生效的邀请码机制，应同时考虑成员档案覆盖情况；"
-                "时间上的关联不能证明这是变化的唯一原因。"
+                "邀请码于 2024-05-06 生效，新增成员按公开档案中的注册时间统计。"
             ),
             "evidence": "事实 + 背景推断",
             "confidence": "较高",
@@ -1270,9 +1262,9 @@ def build_observation_output(
                     f"与此同时，Java 和 Python 最近 12 个月分别为各自滚动峰值的 "
                     f"{recent_java / java_peak[0] * 100:.1f}% 和 {recent_python / python_peak[0] * 100:.1f}%。"
                     if java_peak[0] and python_peak[0]
-                    else "Java 与 Python 的峰值对比缺少样本。"
+                    else ""
                 )
-                + "讨论语言已从‘使用哪款聊天产品’进一步扩展到模型选择、编码代理和工作流实践；标题与话题走势都不等于技术使用量。"
+                + "讨论从聊天产品延伸到模型选择、编码代理和工作流。"
             ),
             "evidence": "话题 + 标题关键词",
             "confidence": "高",
@@ -1299,8 +1291,7 @@ def build_observation_output(
                 f"{subscription_changes['订阅'][1]:,}。"
             ),
             "interpretation": (
-                "相关帖子不只是优惠信息，还包括权益拆分、合租组织、价格比较、账号风险和订阅教程。"
-                "V2EX 因而也承担数字服务消费的经验交换与协作组织功能；各话题可能出现在同一帖子中，不能直接相加。"
+                "在这些帖子中，成员比较订阅价格、讨论账号风险，也会发帖找人合租、拆分会员权益。"
             ),
             "evidence": "话题结构对比",
             "confidence": "高",
@@ -1333,7 +1324,6 @@ def build_observation_output(
                 f"{percent_change(tag_count('macOS', current_five_periods), tag_count('macOS', previous_five_periods)):+.1f}%，"
                 f"MacBook 和 iOS 则分别变化 {percent_change(tag_count('MacBook', current_five_periods), tag_count('MacBook', previous_five_periods)):+.1f}%、"
                 f"{percent_change(tag_count('iOS', current_five_periods), tag_count('iOS', previous_five_periods)):+.1f}%。"
-                "这反映话题结构，不等同于用户设备占有率。"
             ),
             "evidence": "话题板块统计",
             "confidence": "高",
@@ -1360,7 +1350,7 @@ def build_observation_output(
             ),
             "interpretation": (
                 "收藏更偏向以后还会用到的工具、教程、清单和办事指南；感谢则更多流向原创调查、产品复盘、公共经验和个人叙事。"
-                f"感谢榜首《{thanked_post['title']}》正是高投入公共信息内容的典型，单一榜单无法代表全部内容价值。"
+                f"感谢榜首是《{thanked_post['title']}》。"
             ),
             "evidence": "累计互动快照",
             "confidence": "高",
@@ -1391,8 +1381,9 @@ def build_observation_output(
                 f"其中 {short_thanked_comments} 条不超过 30 个字符。"
             ),
             "interpretation": (
-                "这些数字仅描述感谢 Top 100 的文字长度，不代表全站评论的表达偏好。"
-                "尚未与同时期、同节点和相近帖子热度的普通评论比较，不能据此判断短回复更容易获得感谢，也不用于评价评论质量。"
+                f"榜首评论收到 {top_comment['thank_count']} 次感谢"
+                + (f"，来自帖子《{top_comment['topic_title']}》" if top_comment.get("topic_title") else "")
+                + "。"
             ),
             "evidence": "热门评论 Top 100",
             "confidence": "高",
@@ -1413,7 +1404,7 @@ def build_observation_output(
             ),
             "interpretation": (
                 f"发帖峰值位于{weekday_names[topic_peak[0]]} {topic_peak[1]} 时，评论峰值位于"
-                f"{weekday_names[comment_peak[0]]} {comment_peak[1]} 时。社区更像嵌入工作与技术协作场景的信息网络，而不是只在晚间活跃的休闲论坛。"
+                f"{weekday_names[comment_peak[0]]} {comment_peak[1]} 时。"
             ),
             "evidence": "数据事实",
             "confidence": "高",
@@ -1434,7 +1425,7 @@ def build_observation_output(
             ),
             "interpretation": (
                 f"7 日内已收录回复的帖子占 {response_rate:.1f}%，发布 7 天后产生的评论占已收录 30 日评论的 "
-                f"{after_7d_share:.1f}%。历史评论分页完整性尚未逐帖核验，删除或漏抓可能改变这些比例。"
+                f"{after_7d_share:.1f}%。"
             ),
             "evidence": "数据事实",
             "confidence": "高",
@@ -1480,14 +1471,6 @@ def build_observation_output(
             scale=scale,
         ),
         "observations": observations,
-        "notes": [
-            "点评基于汇总数据离线生成，主要分析最近 120 个完整月份；前后各 60 个月只用于结构比较。",
-            "邀请码时间线引用 V2EX 官方帖子；成员注册数据可能受到档案抓取完整度影响。",
-            "收藏、感谢、点击和投票是抓取时累计快照，榜单反映截至抓取日的累计结果，不代表互动发生时间。",
-            "话题及话题板块允许重叠，走势描述社区讨论语言的变化，不等同于技术使用量、市场份额或行业需求。",
-            "标题关键词按分词结果统计，同一帖子对同一关键词只计一次；它用于补充原始话题，不能代替全文语义分析。",
-            "内容偏好由榜单整体结构归纳，用于解释互动方式；不对单篇帖子或评论作质量判断。",
-        ],
     }
 
 

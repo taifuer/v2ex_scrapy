@@ -58,7 +58,10 @@ function displayIndex(index: number) { return index + 1 }
     </div>
     <article id="engagement-posts" class="leader-board interaction-ranking section-anchor">
       <header class="ranking-header">
-        <div><h2>热门帖子</h2><p>按当前累计互动指标展示 Top 200，不受上方时间筛选影响。</p></div>
+        <div>
+          <h2>热门帖子</h2><p>按全历史累计互动选取前 200 个帖子。</p>
+          <p v-if="interactionRanking === 'score'" class="score-formula">综合得分：回复 + 收藏 × 3 + 感谢 × 5 + 投票 × 2 + ln(点击 + 1)。</p>
+        </div>
         <div class="control-group interaction-metric-control">
           <span>排序指标</span>
           <div class="segmented compact-segmented" aria-label="热门帖子排序指标">
@@ -88,10 +91,9 @@ function displayIndex(index: number) { return index + 1 }
           <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="postPage >= postPageCount" @click="emit('update:postPage', postPage + 1)">›</button>
         </nav>
       </footer>
-      <p v-if="interactionRanking === 'score'" class="method-note">综合得分：回复 + 收藏 × 3 + 感谢 × 5 + 投票 × 2 + ln(点击 + 1)。仅反映累计互动，不代表内容质量。</p>
     </article>
     <article id="engagement-comments" class="leader-board interaction-ranking section-anchor">
-      <header><h2>热门评论</h2><p>全历史感谢 Top 500，不受上方时间筛选影响；点击可查看原帖评论。</p></header>
+      <header><h2>热门评论</h2><p>按全历史累计感谢选取前 500 条评论，排除感谢数异常的账号 usdc。</p></header>
       <div class="comment-ranking-list">
         <a v-for="(comment, index) in displayedComments" :key="comment.id" class="comment-ranking-row" :href="`https://www.v2ex.com/t/${comment.topic_id}#r_${comment.id}`" target="_blank" rel="noreferrer">
           <span class="comment-rank">{{ (commentPage - 1) * rankingPageSize + displayIndex(index) }}</span>
@@ -111,7 +113,5 @@ function displayIndex(index: number) { return index + 1 }
         </nav>
       </footer>
     </article>
-    <p class="method-note">账号 usdc 的评论感谢值明显异常，已从“热门评论”榜单排除；全站汇总与趋势仍保留数据库原始值。</p>
-    <p class="method-note">V2EX 未提供收藏、感谢和投票的发生时间。图表按内容发布时间展示当前累计值，不能理解为对应月份实际发生的互动；原始值为 -1 的未知互动按 0 处理。</p>
   </section>
 </template>
