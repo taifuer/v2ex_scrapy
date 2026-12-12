@@ -2,10 +2,11 @@ import { initChart, type DashboardChart } from "./chartRuntime"
 import { chartTheme, overviewLaneColors } from "./chartTheme"
 
 export type PresentationChartSpec = {
-  kind: "line" | "small_multiples" | "hourly_bars" | "grouped_bar" | "horizontal_bar"
+  kind: "line" | "small_multiples" | "monthly_bars" | "hourly_bars" | "grouped_bar" | "horizontal_bar"
   categories: string[]
-  series: { name: string; values: number[]; highlight?: { category: string; label: string } }[]
+  series: { name: string; values: number[]; raw?: number[]; highlight?: { category: string; label: string } }[]
   axis_name?: string
+  axis_max?: number
   unit?: string
   partial?: string[]
   annotations?: { category: string; label: string }[]
@@ -16,12 +17,15 @@ export type PresentationChartSpec = {
 type ChartContext = { nodeLabel?: (node: string) => string }
 export type PresentationChartHandle = { resize: () => void; dispose: () => void }
 
-const palette = ["#3678b5", "#d77a36", "#20887b", "#8857aa", "#cc5278", "#657482"]
+const palette = ["#316bd4", "#c66624", "#08796c", "#8053ad", "#bd466e", "#657482"]
 const namedColors: Record<string, string> = {
   "新增成员": overviewLaneColors[0], "帖子": overviewLaneColors[1], "评论": overviewLaneColors[2],
+  "前五年": "#91a7bf", "后五年": "#2763c6", "jobs": "#8053ad", "create": "#08796c",
   "AI": "#d94841", "ChatGPT": "#d77a36", "模型": "#8857aa",
   "DeepSeek": "#21877c", "Cursor": "#b2762d", "Claude Code": "#8857aa",
-  "Agent": "#0891a0", "Codex": "#3678b5", "Python": "#3678b5", "Java": "#d77a36",
+  "Claude": "#245cc1", "Gemini": "#8743b3", "Kimi": "#bd3c68", "Qwen": "#59697e", "GLM": "#968015",
+  "Agent": "#316bd4", "大模型": "#bd5b28", "Codex": "#3678b5", "Python": "#3678b5", "Java": "#d77a36",
+  "黄金": "#aa630c", "A股": "#c94141", "美股": "#316bd4", "基金": "#08796c",
   "招聘": "#21877c", "面试": "#3678b5", "裁员": "#d94841", "失业": "#8857aa",
   "投资与经济": "#3678b5", "加密与 Web3": "#d77a36",
   "买房": "#3678b5", "房价": "#d77a36", "房贷": "#8857aa", "租房": "#21877c",
@@ -52,7 +56,7 @@ function shortNumber(value: number) {
 
 function displayValue(value: number, unit = "") {
   if (unit === "%") return `${formatNumber(value, 2)}%`
-  if (unit === "帖/万帖") return formatNumber(value, 1)
+  if (unit === "帖/万帖" || unit === "指数") return formatNumber(value, 1)
   return formatNumber(value)
 }
 
@@ -84,11 +88,11 @@ function valueAxis(name: string, unit = "", fontSize = 12) {
   }
 }
 
-function legendHeight(names: string[], width: number) {
+function legendHeight(names: string[], width: number, spacing = 46) {
   let rows = 1
   let used = 0
   for (const name of names) {
-    const itemWidth = [...name].reduce((total, char) => total + (/[^\u0000-\u00ff]/.test(char) ? 12 : 7), 0) + 46
+    const itemWidth = [...name].reduce((total, char) => total + (/[^\u0000-\u00ff]/.test(char) ? 12 : 7), 0) + spacing
     if (used && used + itemWidth > width) { rows += 1; used = 0 }
     used += itemWidth
   }
@@ -100,30 +104,42 @@ function tooltip(spec: PresentationChartSpec, context: ChartContext) {
     const items = [...params].sort((a, b) => Number(b.value) - Number(a.value))
     const category = displayLabel(String(items[0]?.axisValue ?? ""), spec.category_kind, context)
     const partial = spec.partial?.includes(category) ? " · 非完整年" : ""
-    return `<strong>${escapeHtml(category + partial)}</strong><div style="display:grid;gap:7px;margin-top:9px">${items.map(item =>
-      `<div style="display:flex;align-items:center;gap:14px">${item.marker}<span style="flex:1">${escapeHtml(item.seriesName)}</span><strong>${displayValue(Number(item.value), spec.unit)}</strong></div>`
-    ).join("")}</div>`
+    const rows = items.map(item => {
+      const raw = spec.series[item.seriesIndex]?.raw?.[item.dataIndex]
+      const value = displayValue(Number(item.value), spec.unit)
+      const figure = raw == null ? value : formatNumber(raw) + "（" + value + "）"
+      return `<div style="display:flex;align-items:center;gap:14px">${item.marker}<span style="flex:1">${escapeHtml(item.seriesName)}</span><strong>${figure}</strong></div>`
+    })
+    const heading = category + partial + (spec.unit === "指数" ? " · 数量（相对水平）" : "")
+    return `<strong>${escapeHtml(heading)}</strong><div style="display:grid;gap:7px;margin-top:9px">${rows.join("")}</div>`
   }
 }
 
 function markLines(spec: PresentationChartSpec, compact: boolean) {
   const annotations = (spec.annotations || []).filter(item => spec.categories.includes(item.category))
-  if (!annotations.length) return undefined
+  if (!annotations.length && spec.unit !== "指数") return undefined
   return {
-    silent: true, symbol: ["none", "none"],
+    silent: true, symbol: ["none", "none"], z: 1,
     lineStyle: { color: "#a5aeb9", type: "dashed", width: 1 },
-    label: { show: !compact, color: chartTheme.axis, fontSize: 12, formatter: "{b}", position: "insideEndTop", distance: 8 },
-    data: annotations.map(item => ({
-      name: item.label, xAxis: item.category,
-      label: item.category === spec.categories[0] && spec.partial?.includes(item.category) ? { show: false } : undefined,
-    })),
+    label: { color: chartTheme.axis, fontSize: 12, formatter: "{b}", position: "end", rotate: 0, distance: 8 },
+    data: [
+      ...annotations.map(item => ({
+        name: item.label, xAxis: item.category,
+        label: {
+          show: !compact && !spec.partial?.includes(item.category),
+          align: spec.categories.indexOf(item.category) < spec.categories.length * .25 ? "left" : "center",
+        },
+      })),
+      ...(spec.unit === "指数" ? [{ yAxis: 100, label: { show: false } }] : []),
+    ],
   }
 }
 
 function highlightedValues(spec: PresentationChartSpec, item: PresentationChartSpec["series"][number], color: string) {
   return item.values.map((value, index) => spec.categories[index] === item.highlight?.category ? {
     value, symbol: "circle", symbolSize: 7,
-    label: { show: true, formatter: item.highlight.label, position: index > item.values.length - 3 ? "left" : "top",
+    label: { show: true, formatter: item.highlight.label, position: "top",
+      align: index < item.values.length * .25 ? "left" : index >= item.values.length * .75 ? "right" : "center",
       color, fontSize: 12, backgroundColor: "#fff", padding: [4, 6], distance: 8 },
   } : spec.partial?.includes(spec.categories[index]) ? { value, symbol: "emptyCircle", symbolSize: 6 } : value)
 }
@@ -134,14 +150,17 @@ function lineOptions(chart: DashboardChart, spec: PresentationChartSpec, context
   const compact = width < 600
   const names = spec.series.map(item => displayLabel(item.name, spec.series_kind, context))
   const colors = seriesColors(spec)
-  const legend = legendHeight(names, width - 16)
+  const dense = width < 660 && names.length > 4
+  const legend = names.length > 1 ? legendHeight(names, width - 16, dense ? 28 : 46) : 0
+  const mobilePeaks = chart.getDom().parentElement?.querySelector<HTMLElement>(".deck-mobile-peaks")?.offsetHeight
+  const reference = markLines(spec, compact || Boolean(mobilePeaks))
   return {
     color: colors,
     tooltip: { trigger: "axis", confine: true, formatter: tooltip(spec, context), textStyle: { fontSize: 13 } },
-    legend: { bottom: 0, left: "center", width: width - 8, type: "plain", itemWidth: 20, itemHeight: 3, itemGap: 18, textStyle: { color: "#475467", fontSize }, selectedMode: true },
+    legend: { show: names.length > 1, bottom: 0, left: "center", width: width - 8, type: "plain", itemWidth: dense ? 14 : 20, itemHeight: 3, itemGap: dense ? 9 : 18, textStyle: { color: "#475467", fontSize }, selectedMode: true },
     grid: { left: compact ? 49 : 65, right: compact ? 24 : 32, top: 42, bottom: legend + 48 },
     xAxis: categoryAxis(spec.categories, width - (compact ? 100 : 150), false, fontSize),
-    yAxis: valueAxis(spec.axis_name || "帖子数", spec.unit, fontSize),
+    yAxis: valueAxis(mobilePeaks ? "" : spec.axis_name || "帖子数", spec.unit, fontSize),
     series: spec.series.map((item, index) => ({
       name: names[index], type: "line", data: highlightedValues(spec, item, colors[index]),
       showSymbol: Boolean(item.highlight || spec.partial?.length), symbol: "emptyCircle",
@@ -149,8 +168,39 @@ function lineOptions(chart: DashboardChart, spec: PresentationChartSpec, context
       lineStyle: { color: colors[index], width: 2.7 }, itemStyle: { color: colors[index] },
       legendHoverLink: false,
       emphasis: { disabled: window.matchMedia("(pointer: coarse)").matches, focus: "series", lineStyle: { width: 3.5 } },
-      markLine: index === 0 ? markLines(spec, compact) : undefined,
+      markLine: index === 0 ? reference : undefined,
     })),
+  }
+}
+
+function monthlyOptions(chart: DashboardChart, spec: PresentationChartSpec) {
+  const width = chart.getWidth()
+  const compact = width < 600
+  const item = spec.series[0]
+  const axis = categoryAxis(spec.categories, width - 80, true)
+  const every = Math.max(1, Math.ceil(spec.categories.length / 12 / Math.max(2, Math.floor(width / 72))))
+  const start = Number(spec.categories[0].slice(0, 4))
+  const last = Number(spec.categories[spec.categories.length - 1].slice(0, 4))
+  return {
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, confine: true, formatter: tooltip(spec, {}) },
+    grid: { top: 46, left: compact ? 46 : 64, right: compact ? 20 : 30, bottom: 38 },
+    xAxis: { ...axis, axisLabel: { ...axis.axisLabel,
+      interval: (index: number, month: string) => {
+        const year = Number(month.slice(0, 4))
+        return !index || (month.endsWith("-01") && year > start && (year - start) % every === 0 && last - year >= every)
+      },
+      showMaxLabel: last !== start, formatter: (month: string) => month.slice(0, 4),
+    } },
+    yAxis: valueAxis(spec.axis_name || "发帖量"),
+    series: [{ type: "bar", name: item.name, barWidth: compact ? "100%" : "78%",
+      itemStyle: { color: "#477bd2" }, emphasis: { itemStyle: { color: "#13449f" } },
+      data: item.values.map((value, i) => spec.categories[i] !== item.highlight?.category ? value : {
+        value, itemStyle: { color: "#c65a22" },
+        label: { show: true, position: "top", distance: 8, padding: [4, 6], backgroundColor: "#fff",
+          fontWeight: 600, fontSize: compact ? 12 : 14, color: "#a64719", formatter: item.highlight.label,
+          align: i < item.values.length * 0.3 ? "left" : i > item.values.length * 0.7 ? "right" : "center" },
+      }),
+    }],
   }
 }
 
@@ -181,21 +231,31 @@ function barOptions(chart: DashboardChart, spec: PresentationChartSpec, context:
   const grouped = spec.kind === "grouped_bar"
   const threshold = spec.category_kind === "threshold"
   const city = spec.category_kind === "city"
+  const keyword = spec.category_kind === "keyword"
   const width = chart.getWidth()
-  const fontSize = (threshold ? width >= 600 && chart.getHeight() >= 220 : width >= 1000 && chart.getHeight() >= 480) ? 14 : 12
+  const fontSize = (threshold || keyword ? width >= 600 && chart.getHeight() >= 220 : width >= 1000 && chart.getHeight() >= 480) ? 14 : 12
   const compact = width < 600
   const colors = seriesColors(spec)
   const categories = spec.categories.map(item => displayLabel(item, spec.category_kind, context))
+  const labelWidth = keyword ? 70 : city ? 36 : threshold ? 92 : compact ? 98 : 142
   return {
     color: colors,
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, confine: true, formatter: tooltip(spec, context) },
     legend: { show: grouped, bottom: 0, left: "center", width: width - 8, itemWidth: 18, itemHeight: 6, itemGap: 18, textStyle: { fontSize }, selectedMode: false },
-    grid: { left: city ? 44 : threshold ? 100 : compact ? 106 : 150, right: compact ? 48 : 70, top: 14, bottom: grouped ? legendHeight(spec.series.map(item => item.name), width - 16) + 46 : 54 },
-    xAxis: { ...valueAxis(spec.axis_name || "帖子数", spec.unit, fontSize), nameLocation: "middle", nameGap: 32, nameTextStyle: { align: "center", color: chartTheme.axis, fontSize }, splitNumber: compact ? 2 : 4 },
-    yAxis: { type: "category", inverse: true, data: categories, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: "#344054", fontSize, width: city ? 32 : compact ? 94 : 135, overflow: "break", lineHeight: 18 } },
+    grid: { left: labelWidth + 8, right: keyword ? 34 : compact ? 48 : 70, top: 14, bottom: grouped ? legendHeight(spec.series.map(item => item.name), width - 16) + 46 : 54 },
+    xAxis: {
+      ...valueAxis(spec.axis_name || "帖子数", spec.unit, fontSize),
+      max: spec.axis_max, splitNumber: keyword ? 3 : compact ? 2 : 4,
+      nameLocation: "middle", nameGap: 32, nameTextStyle: { align: "center", color: chartTheme.axis, fontSize },
+    },
+    yAxis: { type: "category", inverse: true, data: categories, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: "#344054", fontSize, width: labelWidth, overflow: "break", lineHeight: 18 } },
     series: spec.series.map((item, index) => ({
       name: item.name, type: "bar", barMaxWidth: grouped ? 16 : 28, barMinHeight: 3, barGap: "30%", data: item.values,
-      itemStyle: { color: grouped ? colors[index] : "#3678b5", borderRadius: [0, 3, 3, 0] },
+      itemStyle: {
+        color: keyword ? ({ dataIndex }: { dataIndex: number }) => dataIndex === 0 ? "#2763c6" : "#91a7bf"
+          : grouped ? colors[index] : "#3678b5",
+        borderRadius: [0, 3, 3, 0],
+      },
       label: { show: true, position: "right", color: "#475467", fontSize, formatter: (params: any) => displayValue(Number(params.value), spec.unit) },
       emphasis: { disabled: true },
     })),
@@ -207,7 +267,8 @@ export function createPresentationChart(element: HTMLElement, spec: Presentation
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
   let dimensions = ""
   function render() {
-    const option = spec.kind === "small_multiples" || spec.kind === "hourly_bars" ? smallMultipleOptions(chart, spec)
+    const option = spec.kind === "monthly_bars" ? monthlyOptions(chart, spec)
+      : spec.kind === "small_multiples" || spec.kind === "hourly_bars" ? smallMultipleOptions(chart, spec)
       : spec.kind === "line" ? lineOptions(chart, spec, context) : barOptions(chart, spec, context)
     const selected = (chart.getOption()?.legend as any[])?.[0]?.selected
     chart.setOption({ animation: !reducedMotion, animationDuration: 240, animationDurationUpdate: 0, ...option } as any, true)

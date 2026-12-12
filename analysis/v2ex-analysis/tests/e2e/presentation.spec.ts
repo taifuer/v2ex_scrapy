@@ -13,7 +13,7 @@ function chartCount(slide: PresentationSlide, expanded: boolean) {
 
 test("keeps every presentation page readable and all charts inside the page", async ({ page }) => {
   test.setTimeout(100_000)
-  expect(slides).toHaveLength(20)
+  expect(slides).toHaveLength(slides.some(slide => slide.id === "ai-pairs") ? 22 : 21)
   const errors: string[] = []
   page.on("pageerror", error => errors.push(error.message))
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()) })
@@ -21,7 +21,7 @@ test("keeps every presentation page readable and all charts inside the page", as
   const stage = page.locator(".deck-stage")
   for (const [index, slide] of slides.entries()) {
     await expect(stage).toHaveAttribute("data-slide", slide.id)
-    await expect(page.locator(".deck-counter")).toHaveText(`${index + 1} / 20`)
+    await expect(page.locator(".deck-counter")).toHaveText(`${index + 1} / ${slides.length}`)
     await expect(page.locator(".deck-counter")).toHaveCount(1)
     const expanded = await page.locator(".deck-body").evaluate(element => element.clientHeight >= 650 && window.innerWidth >= 1100)
     const count = chartCount(slide, expanded)
@@ -108,7 +108,7 @@ test("restores slide URLs, normalizes unknown pages, and navigates through the d
   await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", "career")
   await page.getByRole("button", { name: "演示目录", exact: true }).click()
   const directory = page.getByRole("navigation", { name: "演示章节", exact: true })
-  await expect(directory.getByRole("button")).toHaveCount(20)
+  await expect(directory.getByRole("button")).toHaveCount(slides.length)
   await directory.getByRole("button").filter({ hasText: slides.find(slide => slide.id === "housing")!.title }).click()
   await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", "housing")
   await expect(page).toHaveURL(/slide=housing/)
@@ -267,11 +267,74 @@ test("keeps the page frame inside a short landscape viewport", async ({ page }, 
 })
 
 
+test("chapter links open the first slide in each section", async ({ page }) => {
+  test.skip(page.viewportSize()!.width <= 1000, "Small screens use the directory")
+  await page.goto(entry)
+  const chapters = page.getByRole("navigation", { name: "章节跳转" }).getByRole("button")
+  await expect(chapters).toHaveCount(6)
+  for (const [index, id] of ["cover", "topic-structure", "career", "finance", "scope", "summary"].entries()) {
+    await chapters.nth(index).click()
+    await expect(chapters.nth(index)).toHaveAttribute("aria-current", "step")
+    await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", id)
+  }
+  await page.getByRole("button", { name: "下一页", exact: true }).click()
+  await expect(page.locator(".deck-routes a")).toHaveCount(9)
+  await page.locator(".deck-routes").getByRole("link", { name: "分享创造" }).click()
+  await expect(page).toHaveURL(/node=create/)
+})
+
+test("compares title keywords on a shared scale with two original posts", async ({ page }) => {
+  test.skip(contentMetadata.preview_end_period !== contentMetadata.default_end_period && !slides.some(s => s.id === "ai-pairs"), "Partial keyword aggregate")
+  await page.goto(`${entry}&slide=ai-pairs`)
+  const stage = page.locator('.deck-stage[data-slide="ai-pairs"]')
+  await expect(stage.locator(".deck-distributions canvas")).toHaveCount(2)
+  const charts = [presentation.charts.reset_terms, presentation.charts.ban_terms]
+  expect(charts[0].axis_max).toBe(charts[1].axis_max)
+  for (const [i, [word, name, id]] of [["重置", "Codex", 1230673], ["封号", "Claude", 1256017]].entries()) {
+    const panel = stage.locator(".deck-distributions section").nth(i)
+    await expect(panel).toContainText(String(word))
+    await expect(panel).toContainText(String(name))
+    expect(charts[i].categories).toHaveLength(5)
+    const post = stage.locator(".deck-examples a").nth(i)
+    await expect(post).toHaveAttribute("href", `https://www.v2ex.com/t/${id}`)
+    await expect(post).toContainText(String(word))
+  }
+})
+
+test("links the AI and gold discussion peaks to the corresponding posts", async ({ page }) => {
+  for (const [id, posts] of [
+    ["ai-topics", [1228376, 1234521, 1256081]],
+    ["gold", [1127383, 1127580, 1189172]],
+  ] as const) {
+    await page.goto(`${entry}&slide=${id}`)
+    const stage = page.locator(".deck-stage")
+    await expect(stage).toHaveAttribute("data-slide", id)
+    if (id === "ai-topics") {
+      const names = presentation.charts.ai_topics.series.map((item: { name: string }) => item.name)
+      const table = stage.locator(".deck-model-table")
+      await expect(table.locator("tbody th")).toHaveText(names)
+      expect([...names].sort()).toEqual(["ChatGPT", "Claude", "DeepSeek", "GLM", "Gemini", "Kimi", "Qwen"])
+      const chart = await stage.locator("canvas").first().boundingBox()
+      const ranking = await table.boundingBox()
+      expect(chart && ranking && (chart.x + chart.width <= ranking.x + 1 || chart.y + chart.height <= ranking.y + 1)).toBeTruthy()
+    }
+    await expect(stage.locator(".deck-examples a")).toHaveCount(3)
+    for (const [index, post] of posts.entries()) {
+      await expect(stage.locator(".deck-examples a").nth(index)).toHaveAttribute("href", `https://www.v2ex.com/t/${post}`)
+    }
+    if (page.viewportSize()!.width < 600) {
+      await expect(stage.locator(".deck-mobile-peaks span")).toHaveCount(2)
+      await expect(stage.locator(".deck-mobile-peaks span").last()).toBeInViewport()
+    }
+  }
+})
+
 test("separates summary from exploration and uses hourly bars and full-width AI examples", async ({ page }) => {
   expect(presentation.charts.activity.kind).toBe("hourly_bars")
   expect(presentation.charts.activity.series).toHaveLength(2)
   await page.goto(`${entry}&slide=summary`)
   await expect(page.locator(".deck-takeaways li")).toHaveCount(3)
+  await expect(page.locator(".deck-comparison meter")).toHaveCount(6)
   await expect(page.locator(".deck-search")).toHaveCount(0)
   await page.goto(`${entry}&slide=finance`)
   await expect(page.locator(".deck-distributions canvas")).toHaveCount(2)

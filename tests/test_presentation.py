@@ -16,9 +16,9 @@ from analysis.builders.presentation import build_presentation
 
 
 SLIDE_IDS = [
-    "cover", "scope", "overview", "node-evolution", "members", "rhythm",
-    "topic-structure", "keyword-timeline", "ai-topics", "ai-tools", "career",
-    "cities", "housing", "finance", "creation", "favorites", "thanks",
+    "cover", "overview", "node-evolution", "members", "rhythm",
+    "topic-structure", "keyword-timeline", "ai-topics", "ai-tools", "creation",
+    "career", "cities", "housing", "finance", "gold", "scope", "favorites", "thanks",
     "comment-thanks", "summary", "explore",
 ]
 
@@ -106,10 +106,14 @@ class PresentationTest(unittest.TestCase):
                             (topic_id, f"Post {topic_id}", node, json.dumps(tags), content,
                              timestamp(period), clicks, favorites, thanks, replies))
 
-    def write_codex_detail(self, rows, total=None):
-        index = {"terms": {"Codex": {"bucket": "08"}}}
-        detail = {"details": {"Codex": {"rows": rows, "total": sum(row[2] for row in rows) if total is None else total,
-                                         "related_terms": [["额度", 7], ["重置", 5]]}}}
+    def write_pair_details(self, rows, total=None, reset_hits=10):
+        index = {"terms": {word: {"bucket": "08"} for word in ("重置", "封号")}}
+        detail = {"details": {
+            "重置": {"rows": rows, "total": sum(row[2] for row in rows) if total is None else total,
+                   "related_terms": [["Codex", reset_hits], ["密码", 5], ["额度", 4], ["Claude", 2], ["手机", 1], ["邮件", 1]]},
+            "封号": {"rows": [["2026-08", "封号", 20]], "total": 20,
+                   "related_terms": [["Claude", 9], ["微信", 3], ["ChatGPT", 2], ["Apple", 1], ["订阅", 1]]},
+        }}
         (self.public_dir / "dynamic-content-hotspots-index.json").write_text(json.dumps(index), encoding="utf-8")
         (self.public_dir / "dynamic-content-term-details-08.json").write_text(json.dumps(detail), encoding="utf-8")
 
@@ -117,7 +121,7 @@ class PresentationTest(unittest.TestCase):
         self.source.execute("INSERT INTO comment VALUES (?, ?, ?, ?, ?, ?)",
                             (comment_id, topic_id, "reader", content, timestamp(period), thanks))
 
-    def test_twenty_ordered_slides_and_chart_contract(self):
+    def test_ordered_slides_and_chart_contract(self):
         result = self.build(scale=self.scale)
         self.assertEqual([slide["id"] for slide in result["slides"]], SLIDE_IDS)
         types = {"cover", "facts", "chart", "timeline", "posts", "summary", "explore"}
@@ -129,14 +133,14 @@ class PresentationTest(unittest.TestCase):
                     self.assertTrue(slide[key])
                 self.assertLessEqual(len(slide.get("metrics", [])), 6 if slide["id"] == "scope" else 3)
                 self.assertLessEqual(len(slide.get("posts", [])), 3 if slide["type"] == "posts" or slide.get("post_layout") == "strip" else 2)
-                if slide["type"] == "chart":
+                if slide["type"] in ("chart", "cover"):
                     chart_keys.add(slide["chart"])
                 chart_keys.update(item["chart"] for item in slide.get("takeaways", []) if "chart" in item)
                 chart_keys.update(item["chart"] for item in slide.get("panels", []))
         self.assertEqual(chart_keys, set(result["charts"]))
         for key, chart in result["charts"].items():
             with self.subTest(chart=key):
-                self.assertIn(chart["kind"], {"line", "small_multiples", "grouped_bar", "horizontal_bar", "hourly_bars"})
+                self.assertIn(chart["kind"], {"line", "small_multiples", "grouped_bar", "horizontal_bar", "hourly_bars", "monthly_bars"})
                 self.assertTrue(all(isinstance(category, str) for category in chart["categories"]))
                 self.assertTrue(set(chart["partial"]) <= set(chart["categories"]))
                 self.assertTrue(all(item["category"] in chart["categories"] for item in chart["annotations"]))
@@ -167,7 +171,7 @@ class PresentationTest(unittest.TestCase):
         self.engagement["top_posts"]["favorite_count"].append(future)
         self.engagement["top_posts"]["thank_count"].append(future)
         self.engagement["top_comments"].append({"id": 999, "create_at": timestamp("2026-09"), "thank_count": 10**9})
-        self.add_post(920519, period="2026-09", favorites=10**9)
+        self.add_post(1145431, period="2026-09", favorites=10**9)
         self.assertEqual(baseline, self.build())
 
     def test_overview_follows_members_posts_comments_order_and_highlights_valid_points(self):
@@ -210,8 +214,8 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(sum(value for period, value in zip(chart["categories"], codex["values"]) if period.startswith("2026")), 14)
 
     def test_unknown_post_interactions_remain_null_and_zero_remains_zero(self):
-        self.add_post(920519, content="<p>群里有大佬基于新的 API 搞了个网站</p>", thanks=0)
-        self.add_post(1022439, clicks=0, favorites=12, thanks=3, replies=4)
+        self.add_post(1145431, content="<p>我看了下 cursor 后台调用</p>", thanks=0)
+        self.add_post(1205752, clicks=0, favorites=12, thanks=3, replies=4)
         posts = self.build()["slides"][SLIDE_IDS.index("ai-tools")]["posts"]
         self.assertEqual(len(posts), 2)
         self.assertIsNone(posts[0]["clicks"])
@@ -229,7 +233,7 @@ class PresentationTest(unittest.TestCase):
         missing = self.public_dir / "absent.sqlite"
         for source in (self.source, missing):
             result = self.build(source)
-            self.assertEqual(len(result["slides"]), 20)
+            self.assertEqual(len(result["slides"]), len(SLIDE_IDS))
             self.assertTrue(all(not slide.get("posts") for slide in result["slides"]))
         self.assertFalse(missing.exists())
         self.add_post(931949, content="我自己在日常会整理、收藏一些比较有质量的课程")
@@ -285,9 +289,9 @@ class PresentationTest(unittest.TestCase):
         self.assertIn("WHERE c.id IN (", queries[-1])
 
     def test_finance_objects_use_title_keywords_not_topic_label_history(self):
-        self.content_rows.extend([["2019-01", "黄金", 25], ["2026-09", "黄金", 999]])
+        self.content_rows.extend([["2019-01", "A股", 25], ["2026-09", "A股", 999]])
         chart = self.build()["charts"]["finance_terms"]
-        series = next(row for row in chart["series"] if row["name"] == "黄金")
+        series = next(row for row in chart["series"] if row["name"] == "A股")
         self.assertEqual(series["values"][chart["categories"].index("2019")], round(25 / 12000 * 10000, 1))
         self.assertEqual(series["values"][-1], 0)
 
@@ -303,25 +307,38 @@ class PresentationTest(unittest.TestCase):
             self.source.execute("UPDATE topic SET node = ?, tag = ?", (node, "[]"))
             self.assertNotIn(1117738, selected())
 
-    def test_codex_cooccurrence_is_whole_period_not_recent_or_a_union(self):
-        self.write_codex_detail([["2025-01", "Codex", 10], ["2026-08", "Codex", 20]])
-        slide = self.build()["slides"][SLIDE_IDS.index("ai-tools")]
-        self.assertNotIn("metrics", slide)
-        self.assertIn("全期 30", slide["summary"])
-        self.assertIn("7 个提到额度、5 个提到重置", slide["summary"])
-        self.assertIn("同一标题同时提到 Codex 和该词", slide["note"])
-        self.assertEqual(len(list(self.public_dir.glob("*.json"))), 2)
+    def test_title_pairs_have_separate_bases_and_a_shared_scale(self):
+        rows = [["2025-01", "重置", 10], ["2026-08", "重置", 20]]
+        self.content_rows.extend([*rows, ["2026-08", "封号", 20]])
+        self.write_pair_details(rows)
+        result = self.build()
+        index = SLIDE_IDS.index("ai-tools") + 1
+        slide = result["slides"][index]
+        self.assertEqual(slide["id"], "ai-pairs")
+        self.assertEqual(result["slides"][index + 1]["id"], "creation")
+        self.assertIn("“密码”的 2.0 倍", slide["summary"])
+        self.assertIn("“微信”的 3.0 倍", slide["summary"])
+        reset, ban = slide["panels"]
+        self.assertIn("33.3% 也提到 Codex", reset["detail"])
+        self.assertIn("45.0% 也提到 Claude", ban["detail"])
+        left, right = (result["charts"][panel["chart"]] for panel in (reset, ban))
+        self.assertEqual(left["categories"], ["Codex", "密码", "额度", "Claude", "手机"])
+        self.assertEqual(left["series"][0]["values"], [10, 5, 4, 2, 1])
+        self.assertEqual(left["axis_max"], right["axis_max"])
+        self.assertGreaterEqual(left["axis_max"], 10)
 
-    def test_cooccurrence_outside_window_or_inconsistent_total_is_not_relabelled(self):
-        for rows, total in (([["2026-08", "Codex", 20], ["2026-09", "Codex", 999]], None),
-                            ([["2010-03", "Codex", 10], ["2026-08", "Codex", 20]], None),
-                            ([["2026-08", "Codex", 20]], 999)):
-            with self.subTest(rows=rows, total=total):
-                self.write_codex_detail(rows, total)
-                slide = self.build()["slides"][SLIDE_IDS.index("ai-tools")]
-                self.assertNotIn("metrics", slide)
-                self.assertNotIn("共现", slide["summary"])
-                self.assertNotIn("共现", slide["note"])
+    def test_title_pairs_reject_partial_mismatched_or_invalid_aggregates(self):
+        rows = [["2026-08", "重置", 20]]
+        self.content_rows.extend([*rows, ["2026-08", "封号", 20]])
+        for extra, total, hits in ((["2026-09", "重置", 999], None, 10),
+                                   (["2010-03", "重置", 10], None, 10),
+                                   (None, 999, 10), (None, None, 21)):
+            with self.subTest(extra=extra, total=total, hits=hits):
+                self.write_pair_details(rows + ([extra] if extra else []), total, hits)
+                result = self.build()
+                self.assertNotIn("ai-pairs", [item["id"] for item in result["slides"]])
+                self.assertNotIn("reset_terms", result["charts"])
+                self.assertNotIn("ban_terms", result["charts"])
 
     def test_selected_comment_requires_verified_prose_and_an_in_scope_date(self):
         self.add_post(437760, period="2018-03")
@@ -349,8 +366,8 @@ class PresentationTest(unittest.TestCase):
         milestones = result["slides"][SLIDE_IDS.index("keyword-timeline")]["milestones"]
         self.assertEqual(len(milestones), 5)
         self.assertTrue(all(len(milestone["items"]) == 4 for milestone in milestones))
-        self.assertEqual(milestones[0]["items"][0], {"label": "iOS", "count": 24})
-        self.assertEqual(milestones[-1]["items"][0], {"label": "Codex", "count": 16})
+        self.assertEqual(milestones[0]["items"][0], {"label": "iOS", "count": 24, "rate": 20.0})
+        self.assertEqual(milestones[-1]["items"][0], {"label": "Codex", "count": 16, "rate": 20.0})
         self.assertEqual(result["charts"]["topic_comparison"]["series"][0]["values"], [2] * 6)
 
     def test_peaks_are_calculated_instead_of_assuming_2019(self):
@@ -398,6 +415,67 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(chart["series"][1]["values"][10], 60)
         self.assertTrue(all(sum(series["values"]) == 100 for series in chart["series"]))
 
+    def test_monthly_totals_invitation_baseline_and_reply_buckets(self):
+        for row in self.overview["periods"]:
+            if row["period"] >= "2024-05":
+                row["member_count"] = 15
+        result = self.build()
+        monthly = result["charts"]["monthly_posts"]
+        self.assertEqual(sum(monthly["series"][0]["values"]), result["scope"]["topics"])
+        self.assertEqual(monthly["categories"][-1], "2026-08")
+        members = result["charts"]["members"]
+        self.assertEqual(members["categories"][12], "2024-05")
+        self.assertEqual(members["series"][0]["values"], [100] * 12 + [15] * 12)
+        self.assertEqual(members["series"][1]["raw"], [1000] * 24)
+        response = result["slides"][SLIDE_IDS.index("rhythm")]["response"]
+        self.assertEqual([row["share"] for row in response], [60, 20, 0, 20])
+
+    def test_ai_comparison_keeps_named_products_and_matches_calendar_months(self):
+        self.content_rows.extend([
+            ["2025-02", "DeepSeek", 40], ["2026-06", "DeepSeek", 60],
+            ["2025-02", "大模型", 300], ["2026-02", "智能体", 300],
+            ["2026-07", "Agent", 480], ["2026-07", "Claude Code", 200],
+            ["2025-12", "ChatGPT", 300], ["2026-09", "DeepSeek", 999],
+            ["2025-01", "Claude", 8], ["2026-03", "Claude", 100],
+        ])
+        result = self.build()
+        slide = result["slides"][SLIDE_IDS.index("ai-topics")]
+        self.assertIn("Claude 超过 DeepSeek 和 ChatGPT", slide["title"])
+        chart = result["charts"]["ai_topics"]
+        names = [row["name"] for row in chart["series"]]
+        self.assertEqual(set(names), {"DeepSeek", "ChatGPT", "Claude", "Gemini", "GLM", "Kimi", "Qwen"})
+        self.assertEqual([row["category"] for row in chart["annotations"]], ["2025-02", "2026-06"])
+        comparison = slide["comparison"]
+        self.assertEqual(comparison["years"], ["2025", "2026"])
+        self.assertEqual([row["name"] for row in comparison["rows"]], names)
+        self.assertEqual(comparison["rows"][0], {"name": "Claude", "previous": 8, "current": 100})
+        self.assertEqual(comparison["rows"][2]["previous"], 16)
+        self.overview["metadata"]["incomplete_periods"].append("2025-03")
+        self.assertIsNone(self.build()["slides"][SLIDE_IDS.index("ai-topics")]["comparison"])
+
+    def test_gold_story_requires_the_three_verified_posts(self):
+        for topic_id in (1127383, 1127580, 1189172):
+            self.add_post(topic_id, content=presentation_builder._POST_CASES[topic_id][2])
+        slide = self.build()["slides"][SLIDE_IDS.index("gold")]
+        self.assertEqual(slide["chapter"], "投资与理财")
+        self.assertEqual([post["id"] for post in slide["posts"]], [1127383, 1127580, 1189172])
+        self.assertIn("九个月", slide["title"])
+        self.source.execute("UPDATE topic SET content='' WHERE id=1189172")
+        self.assertNotIn("九个月", self.build()["slides"][SLIDE_IDS.index("gold")]["title"])
+
+    def test_creation_uses_net_growth(self):
+        self.overview["periods"] = [r for r in self.overview["periods"] if r["period"] != "2026-05"]
+        for row in self.overview["periods"]:
+            if row["period"].startswith("2026-"):
+                row["topic_count"] += 10
+        for row in self.nodes["rows"]:
+            if row[1] == "create" and row[0].startswith("2026-"):
+                row[2] += 25
+        result = self.build()
+        creation = result["slides"][SLIDE_IDS.index("creation")]
+        self.assertIn("增加 175 帖", creation["title"])
+        self.assertIn("减少 105 帖", creation["title"])
+
     def test_inputs_are_not_mutated(self):
         inputs = (self.overview, self.topics, self.nodes, self.lifecycle, self.engagement, self.content_rows)
         original = copy.deepcopy(inputs)
@@ -408,7 +486,8 @@ class PresentationTest(unittest.TestCase):
         self.overview["metadata"]["default_end_period"] = "2024-07"
         slide = self.build()["slides"][SLIDE_IDS.index("members")]
         self.assertEqual(len(slide["metrics"]), 3)
-        self.assertTrue(all("各 3 个完整月份" in metric["detail"] for metric in slide["metrics"]))
+        self.assertEqual([metric["detail"] for metric in slide["metrics"]],
+                         ["月均 100 → 100", "月均 1,000 → 1,000", "月均 2,000 → 2,000"])
         self.assertIn("2024-02 至 2024-04", slide["note"])
         self.assertIn("2024-05 至 2024-07", slide["note"])
 
@@ -417,7 +496,7 @@ class PresentationTest(unittest.TestCase):
         self.overview["activity"] = []
         self.lifecycle = {}
         result = self.build()
-        self.assertEqual(len(result["slides"]), 20)
+        self.assertEqual(len(result["slides"]), len(SLIDE_IDS))
         self.assertEqual(result["interaction"]["favorite_post"], {})
         self.assertIsNone(result["interaction"]["comment_top_thanks"])
         self.overview["periods"] = []
@@ -623,8 +702,10 @@ class PresentationTest(unittest.TestCase):
         result = self.build(scale=self.scale)
         scope = result["slides"][SLIDE_IDS.index("scope")]
         self.assertEqual([item["title"] for item in scope["panels"]], ["帖子浏览", "帖子收藏", "帖子感谢", "评论感谢"])
-        self.assertIn("200 位用户发过帖", scope["summary"])
-        self.assertIn("50 个节点", scope["summary"])
+        self.assertIn("200 位用户发过帖", scope["note"])
+        self.assertIn("50 个节点", scope["note"])
+        self.assertIn("收藏达到 100 次的帖子有 100 个", scope["summary"])
+        self.assertIn("至少 100 次感谢的有 100 个", scope["summary"])
         self.assertEqual(result["charts"]["view_scale"]["series"][0]["values"], [500, 80, 7, 1])
         self.assertEqual(result["charts"]["comment_thanks_scale"]["unit"], "条评论")
         self.assertIn("394,000 条评论", scope["panels"][3]["detail"])
@@ -649,7 +730,6 @@ class PresentationTest(unittest.TestCase):
         self.assertTrue(all(not self.build()["slides"][index]["posts"] for index in expected))
 
     def test_posts_pages_have_no_extra_metric_or_finding_rows(self):
-        self.write_codex_detail([["2025-01", "Codex", 20]])
         for index in map(SLIDE_IDS.index, ("favorites", "thanks")):
             slide = self.build()["slides"][index]
             self.assertEqual(slide["type"], "posts")
@@ -692,7 +772,7 @@ class PresentationTest(unittest.TestCase):
                 self.assertEqual(post.get("evidence"), expected)
 
     def test_post_evidence_skips_duplicates_and_over_budget_paragraphs_without_truncation(self):
-        topic_id = 920519
+        topic_id = 1145431
         excerpt = presentation_builder._POST_CASES[topic_id][2]
         paragraphs = (excerpt, "长" * 101, "独立细节甲。", "独立细节甲。", "独立细节乙。", "独立细节丙。")
         self.add_post(topic_id, content="<p>" + "\n".join((excerpt, *paragraphs)) + "</p>")
@@ -701,7 +781,7 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(post["evidence"], ["独立细节甲。", "独立细节乙。"])
 
     def test_post_evidence_does_not_leak_through_missing_source_or_cutoff(self):
-        topic_id = 1022439
+        topic_id = 1205752
         excerpt = presentation_builder._POST_CASES[topic_id][2]
         evidence = presentation_builder._POST_EVIDENCE[topic_id][0]
         self.add_post(topic_id, period="2026-08", content=f"<p>{excerpt}</p><p>{evidence}</p>")
@@ -765,13 +845,13 @@ class PresentationTest(unittest.TestCase):
 
     def test_missing_comment_or_topic_tables_and_source_path_are_safe(self):
         self.source.execute("DROP TABLE comment")
-        self.add_post(920519, content="群里有大佬基于新的 API 搞了个网站")
+        self.add_post(1145431, content="我看了下 cursor 后台调用")
         result = self.build()
         self.assertTrue(result["slides"][SLIDE_IDS.index("ai-tools")]["posts"])
         for index in map(SLIDE_IDS.index, ("topic-structure", "comment-thanks")):
             self.assertEqual(result["slides"][index]["comments"], [])
         self.source.execute("DROP TABLE topic")
-        self.assertEqual(len(self.build()["slides"]), 20)
+        self.assertEqual(len(self.build()["slides"]), len(SLIDE_IDS))
         missing = self.public_dir / "missing-source.sqlite"
         result = self.build(source=missing)
         self.assertTrue(all(not slide.get("comments") for slide in result["slides"]))
@@ -870,8 +950,9 @@ class PresentationTest(unittest.TestCase):
         self.assertNotIn("posts", finance)
         explore = result["slides"][-1]
         self.assertEqual(explore["id"], "explore")
-        for item, tab in zip(explore["takeaways"], ("content", "content", "engagement")):
+        for item, tab in zip(explore["takeaways"], ("overview", "content", "community")):
             self.assertEqual(parse_qs(urlsplit(item["href"]).query)["tab"], [tab])
+            self.assertEqual(len(item["related"]), 2)
             self.assertNotIn("value", item)
         self.assertEqual(result["charts"]["activity"]["categories"], [f"{hour:02d}:00" for hour in range(24)])
 

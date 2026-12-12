@@ -27,7 +27,13 @@ export type PresentationSlide = {
   title: string
   summary: string
   note?: string
+  source?: { label: string; url: string }
+  response?: { label: string; share: number }[]
   chart?: string
+  comparison?: {
+    years: [string, string]
+    rows: { name: string; previous: number; current: number }[]
+  } | null
   panels?: { title: string; detail: string; chart: string }[]
   panel_layout?: "comparison"
   metrics?: PresentationMetric[]
@@ -36,6 +42,10 @@ export type PresentationSlide = {
   comments?: { id: number; topic_id: number; username: string; date: string; text: string; thanks: number | null; url: string; note: string; label?: string; topic_title?: string }[]
   definitions?: { title: string; text: string }[]
   findings?: { title: string; text: string }[]
-  milestones?: { period: string; title: string; items: { label: string; count: number }[]; text?: string }[]
-  takeaways?: { number: string; title: string; text: string; value?: string; href: string; link: string; chart?: string }[]
+  milestones?: { period: string; title: string; items: { label: string; count: number; rate: number }[]; text?: string }[]
+  takeaways?: {
+    number: string; title: string; text: string; value?: string; href: string; link: string; chart?: string
+    bars?: { label: string; value: number; unit: string }[]
+    related?: { href: string; link: string }[]
+  }[]
 }

@@ -1070,17 +1070,41 @@ def validate():
     presentation_charts = presentation.get("charts", {})
     slides = presentation.get("slides", [])
     slide_ids = [slide["id"] for slide in slides]
-    require(len(slides) == 20 and len(set(slide_ids)) == 20, "presentation must have 20 distinct pages")
+    require(len(slides) == 21 + ("ai-pairs" in slide_ids) and len(set(slide_ids)) == len(slides),
+            "unexpected presentation page count or duplicate IDs")
+    if metadata["end_period"] == metadata["default_end_period"]:
+        require("ai-pairs" in slide_ids, "missing title co-occurrence comparison")
+    if "ai-pairs" in slide_ids:
+        pairs = slides[slide_ids.index("ai-pairs")]["panels"]
+        require(len(pairs) == 2, "title co-occurrence comparison requires two panels")
+        for panel, word in zip(pairs, ("重置", "封号")):
+            bucket = content_index["terms"][word]["bucket"]
+            detail = load(f"dynamic-content-term-details-{bucket}.json")["details"][word]
+            chart = presentation_charts[panel["chart"]]
+            require(list(zip(chart["categories"], chart["series"][0]["values"])) ==
+                    [(name, hits) for name, hits in detail["related_terms"][:5]],
+                    f"stale co-occurrence ranking for {word}")
+    require({"finance", "gold"} <= set(slide_ids), "presentation investment chapter is incomplete")
     require(slides[0]["type"] == "cover" and slides[-1]["type"] == "explore", "presentation opening or exploration page missing")
     require(len(presentation_charts) >= 10, "presentation chart data is incomplete")
     for chart_id, chart in presentation_charts.items():
         categories = chart.get("categories", [])
         series = chart.get("series", [])
-        require(chart.get("kind") in {"line", "small_multiples", "hourly_bars", "grouped_bar", "horizontal_bar"}, f"unsupported presentation chart: {chart_id}")
+        require(chart.get("kind") in {"line", "small_multiples", "monthly_bars", "hourly_bars", "grouped_bar", "horizontal_bar"}, f"unsupported presentation chart: {chart_id}")
         require(bool(categories) and bool(series), f"empty presentation chart: {chart_id}")
         require(all(len(item["values"]) == len(categories) for item in series), f"presentation series length mismatch: {chart_id}")
         require(all(isinstance(value, (int, float)) and value >= 0 for item in series for value in item["values"]), f"invalid presentation chart value: {chart_id}")
         require(set(chart.get("partial", [])) <= set(categories), f"invalid partial presentation periods: {chart_id}")
+        require(all("raw" not in item or len(item["raw"]) == len(categories) for item in series),
+                f"presentation raw series length mismatch: {chart_id}")
+    monthly_posts = presentation_charts.get(slides[0].get("chart"), {})
+    complete_periods = [row for row in periods if row["period"] <= metadata["default_end_period"]]
+    require(
+        monthly_posts.get("kind") == "monthly_bars"
+        and monthly_posts["categories"] == [row["period"] for row in complete_periods]
+        and monthly_posts["series"][0]["values"] == [row["topic_count"] for row in complete_periods],
+        "presentation cover does not match monthly overview",
+    )
     for slide in slides:
         require(all(slide.get(key) for key in ("id", "type", "chapter", "title", "summary")), f"incomplete presentation page: {slide['id']}")
         if slide["type"] == "chart":

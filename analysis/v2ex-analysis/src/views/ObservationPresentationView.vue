@@ -31,9 +31,14 @@ const slides = computed<PresentationSlide[]>(() => presentation.value.slides || 
 const current = computed(() => Math.max(0, slides.value.findIndex(item => item.id === props.selectedSlide)))
 const slide = computed(() => slides.value[current.value])
 const charts = computed<Record<string, PresentationChartSpec>>(() => presentation.value.charts || {})
+const milestones = computed(() => {
+  const spec = charts.value[slide.value?.chart ?? ""]
+  return spec?.annotations?.filter(item => !spec.partial?.includes(item.category)) || []
+})
 const chapters = computed(() => [...new Set(slides.value.map(item => item.chapter))])
 const counter = computed(() => `${current.value + 1} / ${slides.value.length}`)
-const hasSupport = computed(() => slide.value && (slide.value.type !== "chart" || slide.value.metrics?.length || slide.value.posts?.length || slide.value.comments?.length || slide.value.findings?.length))
+const hasSupport = computed(() => slide.value && (slide.value.type !== "chart" || slide.value.metrics?.length || slide.value.posts?.length || slide.value.comments?.length || slide.value.findings?.length || slide.value.response?.length))
+const peakRate = computed(() => Math.max(1, ...slide.value?.milestones?.flatMap(stage => stage.items.map(term => term.rate)) || []))
 const hasAside = computed(() => slide.value?.type === "chart" && ((slide.value.posts?.length && !slide.value.post_layout) || slide.value.comments?.length))
 
 function normalizeSelection() {
@@ -169,6 +174,13 @@ onBeforeUnmount(() => {
   <section ref="root" class="view-section deck-view" aria-label="社区数据演示">
     <header class="deck-toolbar">
       <div class="deck-toolbar-title"><strong>数据演示</strong><span>持续迭代中</span></div>
+      <nav class="deck-chapters" aria-label="章节跳转">
+        <button v-for="(chapter, index) in chapters" :key="chapter" type="button"
+          :aria-current="slide?.chapter === chapter ? 'step' : undefined"
+          @click="selectPage(slides.findIndex(item => item.chapter === chapter))">
+          <span>{{ String(index + 1).padStart(2, '0') }}</span>{{ chapter }}
+        </button>
+      </nav>
       <nav class="deck-controls" aria-label="演示翻页">
         <button type="button" class="icon-button" aria-label="上一页" title="上一页" :disabled="current === 0" @click="selectPage(current - 1)"><ChevronLeft :size="20" /></button>
         <button type="button" class="icon-button" aria-label="下一页" title="下一页" :disabled="!slides.length || current === slides.length - 1" @click="selectPage(current + 1)"><ChevronRight :size="20" /></button>
@@ -194,8 +206,24 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="deck-body" :class="{ 'deck-body-chart': slide.type === 'chart', 'deck-body-aside': hasAside, 'deck-body-caption': slide.type === 'chart' && hasSupport && !hasAside }">
-        <div v-if="slide.type === 'chart'" class="deck-chart-wrap">
+        <div v-if="slide.type === 'chart'" class="deck-chart-wrap" :class="{ 'deck-chart-compare': slide.comparison }">
+          <div v-if="slide.post_layout === 'strip' && milestones.length" class="deck-mobile-peaks">
+            <span v-for="item in milestones" :key="item.category">{{ item.label }}</span>
+          </div>
           <div class="deck-chart-canvas" data-deck-chart role="img" :aria-label="slide.title"></div>
+          <table v-if="slide.comparison" class="deck-model-table" aria-label="模型与产品同期标题提及量">
+            <thead><tr>
+              <th scope="col">同期帖数</th>
+              <th v-for="year in slide.comparison.years" :key="year" scope="col">{{ year }} 年</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="row in slide.comparison.rows" :key="row.name">
+                <th scope="row">{{ row.name }}</th>
+                <td>{{ row.previous.toLocaleString("zh-CN") }}</td>
+                <td>{{ row.current.toLocaleString("zh-CN") }}</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div v-if="hasSupport" class="deck-support">
           <div v-if="slide.panels?.length" class="deck-distributions" :class="{ 'deck-distributions-comparison': slide.panel_layout === 'comparison' }">
@@ -207,6 +235,13 @@ onBeforeUnmount(() => {
           <dl v-if="slide.metrics?.length" class="deck-metrics" :class="{ 'deck-metrics-facts': slide.type === 'facts' || slide.type === 'cover' }">
             <div v-for="item in slide.metrics" :key="item.label"><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd><small v-if="item.detail">{{ item.detail }}</small></div>
           </dl>
+          <div v-if="slide.type === 'cover' && slide.chart" :data-deck-chart="slide.chart" class="deck-monthly" role="img" aria-label="全期月度发帖量"></div>
+          <div v-if="slide.response?.length" class="deck-response">
+            <h3>首条回复用时</h3>
+            <div v-for="item in slide.response" :key="item.label">
+              <span>{{ item.label }}</span><strong>{{ item.share }}%</strong>
+            </div>
+          </div>
 
           <div v-if="slide.definitions?.length" class="deck-definitions">
             <section v-for="item in slide.definitions" :key="item.title"><h3>{{ item.title }}</h3><p>{{ item.text }}</p></section>
@@ -216,7 +251,12 @@ onBeforeUnmount(() => {
             <section v-for="item in slide.milestones" :key="item.period">
               <span class="deck-timeline-period">{{ item.period }}</span>
               <h3>{{ item.title }}</h3>
-              <ol><li v-for="term in item.items" :key="term.label"><strong>{{ term.label }}</strong><span>{{ term.count.toLocaleString('zh-CN') }}</span></li></ol>
+              <ol>
+                <li v-for="term in item.items" :key="term.label" :title="term.count.toLocaleString('zh-CN') + ' 帖'">
+                  <strong>{{ term.label }}</strong><span>{{ term.rate.toFixed(1) }}</span>
+                  <i aria-hidden="true" :style="{ '--term-share': (100 * term.rate / peakRate) + '%' }"></i>
+                </li>
+              </ol>
               <p v-if="item.text">{{ item.text }}</p>
             </section>
           </div>
@@ -231,14 +271,28 @@ onBeforeUnmount(() => {
                 <strong v-if="slide.type === 'summary' && item.value">{{ item.value }}</strong>
                 <span v-else class="deck-takeaway-number">{{ item.number }}</span>
                 <h3>{{ item.title }}</h3><p>{{ item.text }}</p>
-                <a v-if="slide.type === 'explore'" :href="item.href">{{ item.link }}<ArrowRight :size="16" /></a>
+                <div v-if="slide.type === 'explore'" class="deck-routes">
+                  <a v-for="route in [item, ...(item.related || [])]" :key="route.href" :href="route.href">
+                    {{ route.link }}<ArrowRight :size="15" />
+                  </a>
+                </div>
+                <div v-else-if="item.bars?.length" class="deck-comparison">
+                  <div v-for="bar in item.bars" :key="bar.label">
+                    <span>{{ bar.label }}</span>
+                    <meter :value="bar.value" :max="Math.max(1, ...item.bars.map(b => b.value))" aria-hidden="true" />
+                    <b>{{ bar.value.toLocaleString('zh-CN') }}{{ bar.unit }}</b>
+                  </div>
+                </div>
               </li>
             </ol>
             <div v-if="slide.type === 'explore'" class="deck-search-row"><button type="button" class="deck-search" aria-label="打开全站搜索" @click="openSearch"><Search :size="22" /><span>搜索看板数据</span><ArrowRight :size="20" /></button><p>覆盖已收录的话题、标题关键词、节点和部分活跃成员。</p></div>
           </div>
 
-          <div v-if="slide.post_layout === 'strip'" class="deck-examples">
-            <a v-for="post in slide.posts" :key="post.id" :href="post.url" target="_blank" rel="noreferrer"><span>{{ post.date }} · {{ post.badge }}</span><strong>{{ post.title }}</strong></a>
+          <div v-if="slide.post_layout === 'strip' && slide.posts?.length" class="deck-examples">
+            <a v-for="post in slide.posts" :key="post.id" :href="post.url" target="_blank" rel="noreferrer">
+              <span>{{ post.date }} · {{ post.badge }}<small v-if="post.replies != null">{{ post.replies.toLocaleString("zh-CN") }} 回复</small></span>
+              <strong>{{ post.title }}</strong>
+            </a>
           </div>
           <PresentationRanking v-else-if="slide.type === 'chart' && slide.posts?.length" class="deck-chart-cases" :posts="slide.posts" :node-label="props.nodeLabel" />
           <a v-for="comment in slide.type === 'chart' ? slide.comments : []" :key="comment.id" class="deck-comment" :href="comment.url" target="_blank" rel="noreferrer">
@@ -255,8 +309,8 @@ onBeforeUnmount(() => {
         <div v-if="chartError" class="deck-chart-error" role="alert"><p>图表暂时无法加载</p><button type="button" class="text-action" @click="renderCurrentChart">重新加载</button></div>
       </div>
       <footer class="deck-note">
-        <span class="deck-note-copy">{{ slide.note }}</span>
-        <details v-if="slide.note" :key="slide.id" class="deck-note-mobile"><summary>数据说明</summary><p>{{ slide.note }}</p></details>
+        <span class="deck-note-copy">{{ slide.note }} <a v-if="slide.source" :href="slide.source.url" target="_blank" rel="noreferrer">{{ slide.source.label }}</a></span>
+        <details v-if="slide.note" :key="slide.id" class="deck-note-mobile"><summary>数据说明</summary><p>{{ slide.note }} <a v-if="slide.source" :href="slide.source.url" target="_blank" rel="noreferrer">{{ slide.source.label }}</a></p></details>
         <span class="deck-counter">{{ counter }}</span>
       </footer>
     </article>

@@ -73,12 +73,17 @@ dd { margin: 0; font-size: 13px; font-weight: 650; font-variant-numeric: tabular
   blockquote { font-size: 17px; }
   .deck-ranking-note { font-size: 16px; }
 }
-@container (min-width: 901px) and (max-height: 450px) {
-  .deck-ranking { gap: 12px; }
-  .deck-ranking-item { padding: 10px 14px; gap: 20px; }
+@container (min-width: 760px) and (max-height: 480px) {
+  .deck-ranking { gap: 10px; }
+  .deck-ranking-item { padding: 9px 14px; gap: 16px; }
   h3 { font-size: 17px; margin-top: 6px; }
   blockquote { font-size: 14px; margin-top: 6px; }
   .deck-ranking-note { font-size: 13px; }
+}
+@container (min-width: 760px) and (max-height: 425px) {
+  .deck-ranking { gap: 8px; }
+  .deck-ranking-item { padding: 6px 12px; gap: 12px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 124px; }
+  h3, blockquote { margin-top: 4px; line-height: 1.4; }
 }
 @media (max-width: 900px) {
   .deck-ranking-item { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
