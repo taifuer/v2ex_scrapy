@@ -20,6 +20,39 @@ def timestamp(period: str) -> int:
 
 
 class KeywordCandidateAuditTests(unittest.TestCase):
+    def test_review_is_independent_of_publication_thresholds_and_deduplicates_families(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source_path = Path(directory) / "source.sqlite"
+            cache_path = Path(directory) / "tokens.sqlite"
+            with sqlite3.connect(source_path) as db, sqlite3.connect(cache_path) as cache:
+                db.execute("CREATE TABLE topic (id INTEGER PRIMARY KEY, author, title, node, create_at, clicks)")
+                cache.execute("CREATE TABLE title_tokens (topic_id INTEGER PRIMARY KEY, tokens)")
+                for i in range(9):
+                    period = "2026-06" if i == 0 else "2026-08" if i == 8 else "2026-07"
+                    node = "promotions" if i == 7 else f"n{i % 3}"
+                    db.execute("INSERT INTO topic VALUES (?, ?, ?, ?, ?, ?)", (
+                        i, f"author{i}", "B 站 B站 MBP ssd 新实体 https://example.com/Ubuntu",
+                        node, timestamp(period), -1 if i == 6 else 1,
+                    ))
+                    cache.execute("INSERT INTO title_tokens VALUES (?, ?)", (
+                        i, json.dumps(["MacBook Pro", "Ssd", "新实体"]),
+                    ))
+            audit, coverage = {}, {}
+            rows = collect_candidates(
+                source_path, cache_path, {"SSD", "Bilibili", "MacBook", "MacBook Pro", "Ubuntu"},
+                set(), "2026-07", 20, 15, 3, 20, coverage,
+                member_families={"MacBook Pro": "MacBook"},
+                aliases={"Bilibili": ["b 站", "b站"], "MacBook Pro": ["mbp"]},
+                grouped_terms={"MacBook", "MacBook Pro"}, review=audit,
+            )
+            self.assertEqual(rows, [])
+            self.assertEqual(coverage["indexed_term_assignments"], 12)
+            self.assertEqual(audit["case_variants"], [{"variant": "Ssd", "term": "SSD", "titles": 6}])
+            self.assertEqual({r["term"]: r["titles"] for r in audit["literal_misses"]}, {"Bilibili": 5, "SSD": 5})
+            self.assertEqual({r["term"] for r in audit["ungrouped"]}, {"SSD", "Bilibili", "Ubuntu"})
+            self.assertIn({"term": "新实体", "previous_3m": 1, "first_seen": "2026-06",
+                           "titles": 5, "ids": [3, 4, 5]}, audit["rising_unindexed"])
+
     def test_candidate_metrics_cover_change_concentration_and_overlap(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source_path = Path(temp_dir) / "source.sqlite"

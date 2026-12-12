@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { ChevronDown, Network, Search, Tag, UserRound } from "@lucide/vue"
 import type { SearchOption } from "../types/analytics"
+import { matchesSearch, normalizeSearch } from "../utils/search"
 
 const props = withDefaults(defineProps<{
   label: string
@@ -25,11 +26,11 @@ const openUp = ref(false)
 const menuMaxHeight = ref(320)
 const activeIndex = ref(0)
 const selectedOption = computed(() => props.options.find((option) => option.value === props.modelValue))
-const normalizedQuery = computed(() => query.value.trim().toLocaleLowerCase("zh-CN"))
+const normalizedQuery = computed(() => normalizeSearch(query.value))
 const filteredOptions = computed(() => {
   const needle = normalizedQuery.value
   const matches = needle
-    ? props.options.filter((option) => `${option.label} ${option.value} ${option.meta || ""}`.toLocaleLowerCase("zh-CN").includes(needle))
+    ? props.options.filter(option => matchesSearch(option, needle, option.meta))
     : props.options
   return matches.slice(0, 100)
 })

@@ -566,10 +566,15 @@ def validate():
         "content term families or aliases are incomplete",
     )
     expected_content_families = {
-        "GPT": ["GPT-4", "GPT-5", "GPT-5.6 Sol"],
-        "Agent": ["AI Agent", "智能体"],
-        "Prompt": ["提示词"],
+        item["term"]: item["members"]
+        for item in json.loads((ROOT / "analysis/content_families.json").read_text())["families"]
     }
+    names = {term.casefold(): term for term in content_index["terms"]}
+    for term, entry in content_index["terms"].items():
+        for alias in entry.get("aliases", []):
+            require(names.setdefault(alias.casefold(), term) == term, f"ambiguous keyword alias: {alias}")
+    for alias, canonical in {"btc": "比特币", "mbp": "MacBook Pro", "b 站": "Bilibili"}.items():
+        require(names.get(alias) == canonical, f"missing keyword alias: {alias}")
     content_families = {
         item.get("term"): item.get("members", [])
         for item in content_index.get("content_families", [])
@@ -622,10 +627,10 @@ def validate():
         group["id"]: set(group["terms"])
         for group in content_groups
     }
-    require(
-        not family_members & content_group_terms.get("ai-models", set()),
-        "content family members must not duplicate aggregate group items",
-    )
+    for group_id, terms in content_group_terms.items():
+        for parent, children in expected_content_families.items():
+            require(parent not in terms or not terms.intersection(children),
+                    f"duplicate family and child in {group_id}: {parent}")
     content_group_metadata = content_index.get("content_group_metadata", {})
     require(
         content_group_metadata.get("row_schema") == ["period", "group_id", "topic_count"],

@@ -1178,7 +1178,7 @@ def build_presentation(
               "各阶段选取四个代表词，同一标题对每个关键词只计一次。横条使用统一比例。",
               milestones=milestones, findings=language_findings),
         slide("ai-topics", "chart", "技术与创造", "AI 模型与产品", ai_title, ai_summary,
-              f"月度趋势：{_window(ai_periods)}。同一标题可提及多个名称，每个名称只计一次。Claude Code 单独统计。",
+              f"{_window(ai_periods)}。每个系列按标题去重。Claude 包含 Opus、Sonnet 和 Mythos，Claude Code 单独统计。",
               chart="ai_topics", comparison=model_comparison, post_layout="strip",
               posts=excerpt_posts(1228376, 1234521, 1256081)),
         slide("ai-tools", "chart", "技术与创造", "编程工具", ai_tool_title,
@@ -1289,7 +1289,7 @@ def build_presentation(
     if ai_pairs:
         slides.insert(order.index("ai-tools") + 1, slide(
             "ai-pairs", "facts", "技术与创造", "标题关键词搭配", "“重置”与 Codex，“封号”与 Claude",
-            ai_pairs["summary"], f"{_window(periods)}。两图分别列出与“重置”“封号”在同一标题中出现次数最多的五个关键词。Claude Code 单独统计。",
+            ai_pairs["summary"], f"{_window(periods)}。按同一标题中的共现次数取前五。Claude 包含 Opus、Sonnet 和 Mythos，Claude Code 单独统计。",
             panels=ai_pairs["panels"], post_layout="strip", posts=excerpt_posts(1230673, 1256017),
         ))
     return {

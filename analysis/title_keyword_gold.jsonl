@@ -62,7 +62,7 @@
 {"id":"market-012","category":"market-entities","title":"国债与指数基金","expected":["国债","基金","指数"]}
 {"id":"market-013","category":"market-entities","title":"纳斯达克指数和标普","expected":["标普","纳斯达克","指数"]}
 {"id":"market-014","category":"market-entities","title":"涨停与跌停","expected":["涨停","跌停"]}
-{"id":"market-015","category":"market-entities","title":"BTC 与加密货币","expected":["BTC","加密货币"]}
+{"id":"market-015","category":"market-entities","title":"BTC 与加密货币","expected":["比特币","加密货币"]}
 {"id":"amb-001","category":"ambiguity","title":"Windows 的 GPT 磁盘分区无法启动","required":["Windows"],"forbidden":["GPT"]}
 {"id":"amb-002","category":"ambiguity","title":"关于 GPT 下使用 fdisk","required":["Fdisk"],"forbidden":["GPT"]}
 {"id":"amb-003","category":"ambiguity","title":"Safari 如何修改 User Agent","required":["Safari"],"forbidden":["Agent"]}

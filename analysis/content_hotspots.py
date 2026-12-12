@@ -45,7 +45,11 @@ DETAIL_ENTITY_LOW_VOLUME_MIN_COUNT = 10
 DETAIL_ENTITY_LOW_VOLUME_MIN_AUTHORS = 8
 DETAIL_ENTITY_LOW_VOLUME_MIN_NODES = 3
 EXCLUDED_NODES = frozenset({"promotions"})
-TOKEN_CACHE_SCHEMA_VERSION = 5
+TOKEN_CACHE_SCHEMA_VERSION = 7
+# Keep the previous production model's approximate frequency scale. jieba adds
+# each add_word frequency to its global denominator, even for duplicate words.
+# Without a fixed scale a dictionary edit can change unrelated cached titles.
+JIEBA_FREQUENCY_BASE = 165_000_000
 TOKENIZER_CONTEXT_RULES = {
     "gpt": "disk-v2",
     ".net": "standalone-dot-v1",
@@ -65,17 +69,38 @@ TOKENIZER_CONTEXT_RULES = {
     "房租": "hosting-boundary-v1",
     "买车": "ticket-boundary-v1",
     "物业": "pet-industry-boundary-v1",
+    "js": "programming-v2",
+    "裁员": "arbitrator-v1",
+    "go": "language-v2",
+    "mimo": "wireless-v1",
+    "hermes": "brand-v1",
+    "小程序": "mini-app-v1",
+    "双": "shopping-date-v1",
+    "http": "url-delimiters-v1",
+    "www.": "url-delimiters-v1",
+    "@": "email-delimiters-v1",
+    "opus": "model-v1",
+    "量化": "lightweight-v1",
+    "工作": "compound-v1",
+    **{f"m{n}": "apple-chip-v2" for n in range(1, 6)},
+    "agents": "ai-plural-v1",
 }
 
-LIFE_TERM_CONTEXT_RE = {
+TERM_BOUNDARIES = {
     "分手": re.compile(r"(?<![部区积评划])分手"),
     "房租": re.compile(r"(?<!机)房租(?!房)"),
     "买车": re.compile(r"买车(?![票位载])"),
     "物业": re.compile(r"(?<!宠)物业"),
+    "量化": re.compile(r"(?<![轻数批质定向标])量化"),
+    "工作": re.compile(r"工作(?!流|站|室|台|坊|区|簿|表|集|树|目录|空间)"),
+    "找工作": re.compile(r"找工作(?!室|站|台|流)"),
+    "被裁": re.compile(r"被裁(?!员|判|剪|切|掉.{0,3}(?:像素|尺寸))"),
+    "裁员": re.compile(r"(?<!仲)裁员"),
 }
 
-URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+# Match links before NFKC turns Chinese punctuation into valid URL characters.
+URL_RE = re.compile(r"(?:https?://|www\.)[^\s，。；！？、：）】》」』<>]+", re.IGNORECASE)
+EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 NUMERIC_RE = re.compile(r"[\d\W_]+", re.UNICODE)
 AI_CONTEXT_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:AI|AIGC|LLM|ChatGPT|OpenAI|Claude|Gemini|DeepSeek|GPT[-\s]?[345](?:o|(?:\.\d+)+)?)"
@@ -137,6 +162,88 @@ FINANCE_CONTEXT_RE = re.compile(
     r"比特币|加密货币|币价|BTC|Doge|FileCoin",
     re.IGNORECASE,
 )
+# These phrases have observed boundary errors inside longer Chinese runs.
+# Isolate them before jieba so e.g. “更多重置” cannot be split at “多重”.
+TITLE_PHRASE_RE = re.compile(
+    r"大\s*A(?![A-Za-z0-9])(?:\s*股)?|(?<![a-z])A\s*股|"
+    r"双\s*1[12](?![0-9])|(?<![缩减])小程序(?![员猿])|(?<=小)程序[员猿]|(?<=[缩减]小)程序|"
+    r"重置|哔哩哔哩|拼多多|以太坊|百度云盘|工作流|找工作(?!室|站|台|流)|"
+    r"黑色星期五|黑五|反重力|"
+    r"通义千问|千问|裸辞|辞职|(?<!仲)裁员|被裁(?!员|判|剪|切)|辞退|二手车|比亚迪|考研",
+    re.IGNORECASE,
+)
+APPLE_CHIP_SUFFIX_RE = re.compile(r"(?<![a-z0-9])(m[1-5])(?=(?:pro|max|ultra)(?![a-z]))", re.I)
+CLOUD_SERVER_RE = re.compile(r"(阿里云|腾讯云)服务器|云服务器")
+APPLE_CONTEXT_RE = re.compile(
+    r"苹果|芯片|外接显示器|妙控|mac|apple|ipad|(?<![a-z])(?:r?mb[ap]|mini|air|studio)(?![a-z])|"
+    r"m[1-5]\s*(?:pro|max|ultra)|m[1-5]\s*(?:和|与|还是|换|/|到|vs)\s*m[1-5]", re.I,
+)
+OTHER_CHIP_RE = re.compile(
+    r"宝马|问界|佳能|华为|锤子|魅族|货币|社融|存款|相机|网关|rx100|canon|sony|eos|bmw|"
+    r"镁光|英睿达|crucial|山灵|小牛|松拓|空气监测|斐讯|漫步者|x3[56]50|nanopi|bitlocker loader|"
+    r"(?:core|surface|技术经理|小米笔记本|12\s*寸).{0,16}m[235](?![a-z0-9])|"
+    r"m[24][\s-]*(?:移动硬盘|固态|硬盘|接口|插槽|盘|ssd|nvme)|(?:硬盘|固态|ssd|nvme)\s*m2", re.I,
+)
+JS_MERCHANT_RE = re.compile(
+    r"奸商|二手|报价|[买卖]手机|手机\s*js|电脑城|华强北|水货|js.{0,5}(?:忽悠|骗|把戏|行情)|"
+    r"(?:防御|识别|骗子|退款.{0,10})\s*js|(?:被|让)\s*js.{0,4}(?:坑|骗|忽悠)|深\s*js\s*票", re.I,
+)
+NON_LANGUAGE_GO_RE = re.compile(
+    r"(?<![a-z])(?:cs[:\s-]*|(?:surface(?:\s+laptop)?|pok[eé]mon|let['’]?s|hbo|office|"
+    r"windows\s+to|keys[\s-]+to|opencode|open\s+code|chatgpt)[\s-]+)go(?![a-z])|"
+    r"(?<![a-z])go\s+(?:pro|go|home|plus)(?![a-z])", re.I,
+)
+WIRELESS_MIMO_RE = re.compile(
+    r"wi[\s-]?fi|路由|天线|无线|频段|信道|网卡|基站|802\.11|mu[\s-]?mimo|"
+    r"[1248]\s*[x*×]\s*[1248]", re.I,
+)
+NON_AI_HERMES_RE = re.compile(r"爱马仕|香水|乳液|apple\s*watch|react\s*native|JS\s*引擎", re.I)
+NON_FINANCIAL_GOLD_RE = re.compile(
+    r"黄金\s*(?:VIP|会员|年[卡费]|月卡|季卡|周卡|半年卡|眼|时代|时段|周|时间|比例|分割|搭档|档)|"
+    r"脑黄金|爱奇艺|优酷|腾讯视频|芒果\s*TV", re.I,
+)
+# jieba may return a phrase as one long token or split it, depending on
+# surrounding text. Only restore reviewed, unambiguous constituent mentions.
+COMPOUND_MENTIONS = {
+    "笔记本电脑": ("笔记本", "电脑"),
+    "编程语言": ("编程",),
+    "源代码": ("代码",),
+    "搜索引擎": ("搜索",),
+    "玩游戏": ("游戏",),
+    "高性能": ("性能",),
+    "二手手机": ("二手", "手机"),
+    "地铁站": ("地铁",),
+    "银行卡": ("银行",),
+    "中国电信": ("电信",),
+    "中国联通": ("联通",),
+    "工作制": ("工作",),
+    "工作量": ("工作",),
+    "工作效率": ("工作",),
+    "在工作中": ("工作",),
+}
+COMPOUND_RE = re.compile("|".join(map(re.escape, COMPOUND_MENTIONS)))
+# Restore constituents only inside a segmented word. Searching the entire
+# title for 银行 would also match “白银行情”.
+COMPOUND_PARTS = ("银行", "技术", "英语", "中文", "免费", "设备", "备份")
+NON_MODEL_OPUS_RE = re.compile(
+    r"directory\s*opus|opus\s*(?:clip|magnum)|音频|音质|音乐|编解码|音轨|webm|aac|ogg|招待码", re.I,
+)
+AGENTS_RE = re.compile(r"(?<![a-z0-9])agents(?!\.md|[a-z0-9])", re.I)
+REMOTE_JOB_RE = re.compile(
+    r"远程(?:办公|上班|职位|岗位|求职|兼职|全职|团队|面试|入职|实习|招聘|工作)|"
+    r"招[聘募人]|诚聘|求职|找工作|薪资|月薪|全职|兼职|内推|居家办公|远程.{0,12}\d+\s*k", re.I,
+)
+TRADING_RE = re.compile(
+    r"股票|炒股|证券|A\s*股|港股|股市|美股|持仓|仓位|基金|期货|交易|策略回测|金融|投资|"
+    r"理财|币圈|币价|比特币|以太坊|数字货币|BTC|ETF|牛市|熊市|大盘|大\s*A(?![a-z])", re.I,
+)
+MODEL_QUANTIZATION_RE = re.compile(r"模型|推理|显存|llm|gguf|int[48]|[248]bit|deepseek|qwen", re.I)
+WALLET_RE = re.compile(
+    r"支付|银行|微信|百度|数字|硬件|链上|私钥|助记词|冷钱包|热钱包|加密|以太|币|区块链|"
+    r"apple\s*pay|web3|btc|eth|usdt|metamask", re.I,
+)
+FINANCIAL_RISK_RE = re.compile(r"银行|支付|信用卡|借[款贷]|贷[款记]|金融|汇款|转账|理财|交易|证券|基金|券商|paypal", re.I)
+FINANCE_NODES = frozenset({"invest", "finance", "stocks", "bitcoin", "crypto"})
 TITLE_TRANSLATION = str.maketrans(
     {
         "\u00a0": " ",
@@ -155,14 +262,21 @@ TITLE_TRANSLATION = str.maketrans(
 def tokenizer_runtime_rules() -> dict:
     return {
         "schema_version": TOKEN_CACHE_SCHEMA_VERSION,
-        "engine": f"jieba:{getattr(jieba, '__version__', 'unknown')}",
-        "normalization": "html-unescape+nfkc+dash-v1",
-        "context_rules": TOKENIZER_CONTEXT_RULES,
+        "engine": f"jieba:{getattr(jieba, '__version__', 'unknown')}:{JIEBA_FREQUENCY_BASE}",
+        "normalization": "html-unescape+nfkc+dash+spaces-v2",
+        "context_rules": {
+            **TOKENIZER_CONTEXT_RULES,
+            **{phrase: "/".join(terms) for phrase, terms in COMPOUND_MENTIONS.items()},
+            **{term: "compound-part-v1" for term in COMPOUND_PARTS},
+        },
     }
 
 
-def normalize_title_text(value: str | None) -> str:
-    normalized = unicodedata.normalize("NFKC", html.unescape(value or ""))
+def normalize_title_text(value: str | None, *, strip_urls: bool = False) -> str:
+    text = html.unescape(value or "")
+    if strip_urls:
+        text = URL_RE.sub(" ", text)
+    normalized = unicodedata.normalize("NFKC", text)
     return normalized.translate(TITLE_TRANSLATION)
 
 
@@ -286,15 +400,24 @@ def _configured_content_terms(analysis_dir: Path) -> set[str]:
     return terms
 
 
-def _known_term_pattern(term: str) -> str:
-    pattern = re.escape(term)
-    if term[0].isascii() and term[0].isalnum():
-        pattern = rf"(?<![A-Za-z0-9]){pattern}"
-    if term[-1].isascii() and term[-1].isdigit():
-        pattern = rf"{pattern}(?![A-Za-z0-9])"
-    elif term[-1].isascii() and term[-1].isalpha():
-        pattern = rf"{pattern}(?![A-Za-z])"
-    return pattern
+def _known_terms_pattern(terms: list[str]) -> str:
+    # Factor common initials so a Chinese run need not try hundreds of ASCII
+    # lookbehinds. Preserve longest-first ordering within each initial.
+    groups = defaultdict(list)
+    for term in terms:
+        suffix = re.escape(term[1:])
+        if term[-1].isascii() and term[-1].isdigit():
+            suffix += r"(?![A-Za-z0-9])"
+        elif term[-1].isascii() and term[-1].isalpha():
+            suffix += r"(?![A-Za-z])"
+        groups[term[0].lower()].append(suffix)
+    ascii_terms, other_terms = [], []
+    for first, suffixes in groups.items():
+        target = ascii_terms if first.isascii() and first.isalnum() else other_terms
+        target.append(re.escape(first) + "(?:" + "|".join(suffixes) + ")")
+    if ascii_terms:
+        other_terms.append(r"(?<![A-Za-z0-9])(?:" + "|".join(ascii_terms) + ")")
+    return "|".join(other_terms)
 
 
 class TitleTokenizer:
@@ -348,6 +471,7 @@ class TitleTokenizer:
             if " " not in canonical:
                 self.tokenizer.add_word(canonical, freq=100000)
 
+        self.tokenizer.total = JIEBA_FREQUENCY_BASE
         known = sorted(
             {
                 term
@@ -361,7 +485,7 @@ class TitleTokenizer:
             key=len,
             reverse=True,
         )
-        known_pattern = "|".join(_known_term_pattern(term) for term in known)
+        known_pattern = _known_terms_pattern(known)
         # Keep unknown Chinese and ASCII segments separate. Confirmed mixed-script
         # terms such as A股 still match the longer known-term alternatives first.
         generic_pattern = (
@@ -409,9 +533,15 @@ class TitleTokenizer:
         return False
 
     def tokenize(self, title: str | None) -> set[str]:
-        cleaned = EMAIL_RE.sub(" ", URL_RE.sub(" ", normalize_title_text(title)))
+        normalized = normalize_title_text(title, strip_urls=True)
+        cleaned = " ".join(EMAIL_RE.sub(" ", URL_RE.sub(" ", normalized)).split())
         result = set()
-        for match in self.segment_re.finditer(cleaned):
+        segmented = TITLE_PHRASE_RE.sub(r" \g<0> ", cleaned)
+        if "云服务器" in cleaned:
+            segmented = CLOUD_SERVER_RE.sub(r" \1 云服务器 ", segmented)
+        segmented = APPLE_CHIP_SUFFIX_RE.sub(r"\1 ", segmented)
+        segmented = re.sub(r"(?i)\bagents\.md\b", " ", segmented)
+        for match in self.segment_re.finditer(segmented):
             segment = match.group(0).strip()
             if not segment:
                 continue
@@ -426,13 +556,44 @@ class TitleTokenizer:
             for candidate in candidates:
                 token = self.canonical(candidate)
                 if token.casefold() == ".net" and match.start() and re.match(
-                    r"[A-Za-z0-9_.-]", cleaned[match.start() - 1]
+                    r"[A-Za-z0-9_.-]", segmented[match.start() - 1]
                 ):
                     continue
                 if not self.should_drop(token):
                     result.add(token)
+                if len(candidate) > 2 and not known_segment and not candidate.isascii():
+                    for part in COMPOUND_PARTS:
+                        if part in candidate and not self.should_drop(part):
+                            result.add(part)
+        for match in COMPOUND_RE.finditer(cleaned):
+            result.update(term for term in COMPOUND_MENTIONS[match[0]] if not self.should_drop(term))
         has_ai_context = bool(AI_CONTEXT_RE.search(cleaned))
-        for term, pattern in LIFE_TERM_CONTEXT_RE.items():
+        if "JS" in result and JS_MERCHANT_RE.search(cleaned) and not re.search(
+            r"脚本|代码|前端|程序|网页|javascript", cleaned, re.I
+        ):
+            result.remove("JS")
+        if "Go" in result and NON_LANGUAGE_GO_RE.search(cleaned):
+            remaining = NON_LANGUAGE_GO_RE.sub(" ", cleaned)
+            if not re.search(r"(?<![a-z])go(?:lang)?(?![a-z])", remaining, re.I):
+                result.remove("Go")
+        if "Mimo" in result and WIRELESS_MIMO_RE.search(cleaned) and not (
+            has_ai_context or re.search(r"mimo[\s-]*v\d|推理|token", cleaned, re.I)
+        ):
+            result.remove("Mimo")
+        if "Hermes" in result and NON_AI_HERMES_RE.search(cleaned) and not (
+            has_ai_context or "Agent" in result
+        ):
+            result.remove("Hermes")
+        if "Opus" in result and NON_MODEL_OPUS_RE.search(cleaned) and not re.search("claude", cleaned, re.I):
+            result.remove("Opus")
+        for chip in result & {"M1", "M2", "M3", "M4", "M5"}:
+            if OTHER_CHIP_RE.search(cleaned) or (
+                chip in {"M2", "M3", "M5"} and not APPLE_CONTEXT_RE.search(cleaned)
+            ):
+                result.remove(chip)
+        if has_ai_context and "AI Agent" not in result and AGENTS_RE.search(cleaned):
+            result.add("Agent")
+        for term, pattern in TERM_BOUNDARIES.items():
             if term in result and not pattern.search(cleaned):
                 result.remove(term)
         if "GPT" in result and GPT_DISK_CONTEXT_RE.search(cleaned) and not has_ai_context:
@@ -640,6 +801,8 @@ def _confirmed_detail_terms(analysis_dir: Path) -> set[str]:
         terms.add(canonical_by_variant.get(term.casefold(), term))
     for term in _dictionary_terms(analysis_dir / "content_detail_terms.txt"):
         terms.add(canonical_by_variant.get(term.casefold(), term))
+    for term in _dictionary_terms(analysis_dir / "content_index_only_terms.txt"):
+        terms.add(canonical_by_variant.get(term.casefold(), term))
     for term in _dictionary_terms(analysis_dir / "content_low_volume_terms.txt"):
         terms.add(canonical_by_variant.get(term.casefold(), term))
     terms.update(
@@ -688,11 +851,31 @@ def _content_group_config(analysis_dir: Path) -> tuple[list[dict], dict[str, set
 
 
 def content_group_matches(
-    tokens: set[str], term_groups: dict[str, set[str]]
+    tokens: set[str], term_groups: dict[str, set[str]], *, title: str = "", node: str = ""
 ) -> dict[str, set[str]]:
     matches: dict[str, set[str]] = defaultdict(set)
     for term in tokens:
         for group_id in term_groups.get(term, ()):
+            # A literal match is still searchable even when it does not imply a category.
+            if group_id == "career-work" and term == "远程":
+                if node not in {"jobs", "cv", "remote"} and not REMOTE_JOB_RE.search(title):
+                    continue
+            if group_id == "finance-assets" and node not in FINANCE_NODES:
+                if term == "黄金" and NON_FINANCIAL_GOLD_RE.search(title) and not TRADING_RE.search(title):
+                    continue
+                if term == "清仓" and not TRADING_RE.search(title):
+                    continue
+                if term == "量化" and not TRADING_RE.search(title) and (
+                    node not in {"jobs", "cv"} or MODEL_QUANTIZATION_RE.search(title)
+                ):
+                    continue
+                if term == "钱包" and not WALLET_RE.search(title):
+                    continue
+                if term == "风控" and not FINANCIAL_RISK_RE.search(title):
+                    continue
+            if group_id == "ai-models" and term == "Qwen" and "千问" in title:
+                if re.search(r"免单|奶茶|红包|话费|优惠券|拉新", title) and not AI_CONTEXT_RE.search(title):
+                    continue
             matches[group_id].add(term)
     return dict(matches)
 
@@ -1053,7 +1236,7 @@ def build_content_hotspots(
         period_counts[period].update(tokens)
         global_counts.update(tokens)
         if (row["node"] or "").casefold() not in GROUP_EXCLUDED_NODES:
-            group_matches = content_group_matches(tokens, term_groups)
+            group_matches = content_group_matches(tokens, term_groups, title=row["title"], node=row["node"])
             period_group_counts[period].update(group_matches.keys())
             for group_id, matched_terms in group_matches.items():
                 period_group_term_counts[period][group_id].update(matched_terms)
@@ -1340,6 +1523,7 @@ def build_content_hotspots(
         format(index, "02x"): {"posts": {}}
         for index in range(PERIOD_POST_BUCKET_COUNT)
     }
+    synonyms = _load_json(analysis_dir / "content_synonyms.json")
     for term in sorted(final_terms, key=str.casefold):
         term_rows = rows_by_term[term]
         term_rows.sort(key=lambda row: row[0])
@@ -1386,6 +1570,10 @@ def build_content_hotspots(
             "ranked": term in ranking_terms,
             "confirmed": term in confirmed_terms,
         }
+        aliases = sorted({variant.casefold() for variant in synonyms.get(term, [])
+                          if variant.casefold() != term.casefold()})
+        if aliases:
+            term_index[term]["aliases"] = aliases
         if term in content_families:
             term_index[term]["family_members"] = list(content_families[term])
         elif term in member_families:
@@ -1462,7 +1650,7 @@ def build_content_hotspots(
                 "absolute_count": 100,
             },
             "excluded_nodes": sorted(GROUP_EXCLUDED_NODES),
-            "method": "按固定热词集合聚合；同一标题命中同一板块多个热词时，板块主题数只计一次，热词次数分别保留。",
+            "method": "按关键词与标题、节点语境归类。同一帖子在同一板块只计一次，分别统计命中的关键词。",
         },
         "content_families": [
             {"term": term, "members": list(members)}

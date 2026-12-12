@@ -108,6 +108,20 @@ class TitleGoldSamplingTest(unittest.TestCase):
             self.assertEqual(rows[-1]["id"], "real-11")
             self.assertEqual(rows[-1]["expected"], ["AI"])
 
+    def test_excludes_promotions_and_duplicate_or_reviewed_variants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "source.sqlite"
+            with sqlite3.connect(database) as conn:
+                conn.execute("CREATE TABLE topic (id INTEGER PRIMARY KEY, title TEXT, node TEXT, create_at INTEGER, clicks INTEGER)")
+                conn.executemany(
+                    "INSERT INTO topic VALUES (?,?,?,1704067200,1)",
+                    [(1, "ＡＩ", "qna"), (2, "新问题", "promotions"), (3, "  GPT  4", "qna"),
+                     (4, "gpt 4", "dev"), (5, "普通帖子", "dev")],
+                )
+            rows = sample_real_titles(database, {"ai"}, 10, 2, batch_size=1)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["topic_id"] for row in rows}, {3, 5})
+
 
 if __name__ == "__main__":
     unittest.main()

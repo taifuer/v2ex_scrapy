@@ -71,6 +71,7 @@ export type RepresentativeCommentSummary = {
 export type SearchOption = {
   value: string
   label: string
+  aliases?: string[]
   meta?: string
 }
 

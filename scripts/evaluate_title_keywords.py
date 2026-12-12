@@ -10,23 +10,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from analysis.content_hotspots import TitleTokenizer  # noqa: E402
+from analysis.content_hotspots import (  # noqa: E402
+    TitleTokenizer,
+    content_family_config,
+    expand_content_families,
+    normalize_title_text,
+)
 
 
 ANALYSIS_DIR = ROOT / "analysis"
 DEFAULT_GOLD = ANALYSIS_DIR / "title_keyword_gold.jsonl"
 
 
-def load_holdout(path: Path, gold_path: Path) -> list[dict]:
-    rows = load_gold(path, approved_holdout=True)
-    known_titles = {row["title"] for row in load_gold(gold_path)}
-    if len({row["title"] for row in rows}) != len(rows):
+def title_key(title: str) -> str:
+    return " ".join(normalize_title_text(title).casefold().split())
+
+
+def check_blind_titles(rows: list[dict], gold_path: Path) -> None:
+    known_titles = {
+        title_key(row["title"])
+        for path in (gold_path, ROOT / "tests/title_keyword_boundaries.jsonl")
+        for row in load_gold(path)
+    }
+    if len({title_key(row["title"]) for row in rows}) != len(rows):
         raise ValueError("Holdout contains duplicate titles")
     for row in rows:
-        if row.get("review_kind") != "holdout" or row.get("review_status") != "approved" or "expected" not in row:
-            raise ValueError("Every holdout row needs an independent approved full annotation")
-        if row["title"] in known_titles:
+        if row.get("review_kind") != "holdout" or row.get("suggested") is not None:
+            raise ValueError("Only blind holdout rows without suggested terms are allowed")
+        if title_key(row["title"]) in known_titles:
             raise ValueError("Holdout overlaps with the regression gold set")
+
+
+def load_holdout(path: Path, gold_path: Path) -> list[dict]:
+    rows = load_gold(path, approved_holdout=True)
+    check_blind_titles(rows, gold_path)
     return rows
 
 
@@ -34,6 +51,7 @@ def rule_fingerprint(analysis_dir: Path) -> str:
     digest = hashlib.sha256()
     for name in (
         "content_detail_terms.txt", "content_low_volume_terms.txt", "content_families.json",
+        "content_index_only_terms.txt",
         "content_groups.json", "content_stopwords.txt", "content_synonyms.json", "content_user_dict.txt",
     ):
         path = analysis_dir / name
@@ -80,13 +98,48 @@ def load_gold(path: Path, *, approved_holdout: bool = False) -> list[dict]:
     return rows
 
 
-def evaluate(rows: list[dict], tokenizer: TitleTokenizer) -> dict:
+def sample_fingerprint(rows: list[dict]) -> str:
+    # The sampling rules can change between runs. Pin the actual blind inputs.
+    records = sorted((row["topic_id"], row["title"], row["stratum"]) for row in rows)
+    return hashlib.sha256(json.dumps(records, ensure_ascii=False).encode()).hexdigest()
+
+
+def dashboard_review_rows(sample: list[dict], annotations: dict, terms: set[str], gold: Path) -> list[dict]:
+    check_blind_titles(sample, gold)
+    if annotations.get("scope") != "dashboard_model_review" or not sample:
+        raise ValueError("A separate model review of a non-empty dashboard sample is required")
+    if annotations.get("sample_sha256") != sample_fingerprint(sample):
+        raise ValueError("The blind sample differs from the labeled titles")
+    labels = annotations["labels"]
+    if len(sample) != len(labels) or set(labels) != {str(row["topic_id"]) for row in sample}:
+        raise ValueError("Expected one annotation per sampled post")
+    rows = []
+    for row in sample:
+        topic_id = str(row["topic_id"])
+        expected = labels[topic_id]
+        if (
+            not isinstance(expected, list)
+            or not all(isinstance(t, str) for t in expected)
+            or len(set(expected)) != len(expected)
+            or set(expected) - terms
+        ):
+            raise ValueError(f"Invalid, duplicate or unindexed labels for post {topic_id}: {expected}")
+        rows.append({"id": topic_id, "category": row["stratum"], "title": row["title"], "expected": expected})
+    return rows
+
+
+def evaluate(
+    rows: list[dict], tokenizer: TitleTokenizer, *,
+    terms: set[str] | None = None, member_families: dict[str, str] | None = None,
+) -> dict:
     true_positive = false_positive = false_negative = exact = exact_rows = 0
     constraint_rows = constraint_passes = 0
     categories: dict[str, Counter] = {}
     differences = []
     for row in rows:
         actual = tokenizer.tokenize(row["title"])
+        if terms is not None:
+            actual = expand_content_families(actual, member_families or {}) & terms
         expected = set(row.get("expected", []))
         required = set(row.get("required", []))
         forbidden = set(row.get("forbidden", []))
@@ -129,6 +182,9 @@ def evaluate(rows: list[dict], tokenizer: TitleTokenizer) -> dict:
         "rows": len(rows),
         "exact_labeled_rows": exact_rows,
         "exact_rows": exact,
+        "true_positives": true_positive,
+        "false_positives": false_positive,
+        "false_negatives": false_negative,
         "exact_rate": round(exact / exact_rows, 4) if exact_rows else None,
         "constraint_rows": constraint_rows,
         "constraint_pass_rate": round(constraint_passes / constraint_rows, 4) if constraint_rows else None,
@@ -153,20 +209,41 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--gold", type=Path, default=DEFAULT_GOLD)
     parser.add_argument("--analysis-dir", type=Path, default=ANALYSIS_DIR)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--holdout-review", type=Path)
+    review = parser.add_mutually_exclusive_group()
+    review.add_argument("--holdout-review", type=Path)
+    review.add_argument("--dashboard-audit", type=Path, help="Blind JSONL sample for a model-only dashboard audit")
+    parser.add_argument("--model-labels", type=Path, help="Separate dashboard labels keyed by post ID")
     parser.add_argument("--min-precision", type=float, default=0.97)
     parser.add_argument("--min-recall", type=float, default=0.95)
     parser.add_argument("--min-exact-rate", type=float, default=0.90)
     parser.add_argument("--min-constraint-pass-rate", type=float, default=1.0)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if bool(args.dashboard_audit) != bool(args.model_labels):
+        parser.error("--dashboard-audit and --model-labels must be supplied together")
+    return args
 
 
 def main() -> None:
     args = parse_args()
-    dataset = args.holdout_review or args.gold
-    rows = load_holdout(dataset, args.gold) if args.holdout_review else load_gold(dataset)
-    report = evaluate(rows, TitleTokenizer(args.analysis_dir))
-    report["evaluation_scope"] = "reviewed_holdout" if args.holdout_review else "targeted_regression"
+    dataset = args.dashboard_audit or args.holdout_review or args.gold
+    tokenizer = TitleTokenizer(args.analysis_dir)
+    if args.dashboard_audit:
+        index_path = args.analysis_dir / "v2ex-analysis/public/dynamic-content-hotspots-index.json"
+        terms = set(json.loads(index_path.read_text(encoding="utf-8"))["terms"])
+        sample = [json.loads(line) for line in dataset.read_text(encoding="utf-8").splitlines() if line.strip()]
+        labels = args.model_labels.read_bytes()
+        rows = dashboard_review_rows(sample, json.loads(labels), terms, args.gold)
+        _, families = content_family_config(args.analysis_dir)
+        report = evaluate(rows, tokenizer, terms=terms, member_families=families)
+        report.update(
+            evaluation_scope="dashboard_model_review",
+            labels_sha256=hashlib.sha256(labels).hexdigest(),
+            vocabulary_sha256=hashlib.sha256(json.dumps(sorted(terms)).encode()).hexdigest(),
+        )
+    else:
+        rows = load_holdout(dataset, args.gold) if args.holdout_review else load_gold(dataset)
+        report = evaluate(rows, tokenizer)
+        report["evaluation_scope"] = "reviewed_holdout" if args.holdout_review else "targeted_regression"
     report["dataset_sha256"] = hashlib.sha256(dataset.read_bytes()).hexdigest()
     report["rules_sha256"] = rule_fingerprint(args.analysis_dir)
     report["interpretation"] = "Results apply only to this labeled sample, not overall corpus accuracy."

@@ -341,3 +341,32 @@ Devin
 推荐算法
 推荐引擎
 个性化推荐
+
+# 固定历年榜单中的英文写法，统一大小写
+Atom
+Blog
+Everbox
+IFTTT
+Linode
+Muse
+OAuth
+OS
+Quora
+SAE
+Siri
+SSD
+Ubuntu
+URL
+
+# 复合词与常用概念
+重置
+工作
+工作流
+云服务器
+考研
+生计
+
+# 曾进入逐期榜单的稳定词，保留详情与历史链接
+国庆
+泄漏
+科技

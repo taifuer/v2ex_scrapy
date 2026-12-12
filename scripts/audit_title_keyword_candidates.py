@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from collections import Counter, defaultdict, deque
@@ -13,10 +14,16 @@ sys.path.insert(0, str(ROOT))
 
 from analysis.content_hotspots import (  # noqa: E402
     EXCLUDED_NODES,
-    _configured_content_terms,
+    EMAIL_RE,
+    URL_RE,
+    _confirmed_detail_terms,
     cached_title_tokens,
+    content_family_config,
+    expand_content_families,
+    normalize_title_text,
     sync_title_token_cache,
 )
+from analysis.publication import connect_public_source  # noqa: E402
 
 
 ANALYSIS_DIR = ROOT / "analysis"
@@ -37,6 +44,27 @@ def previous_period(period: str, months: int) -> str:
     return f"{absolute // 12:04d}-{absolute % 12 + 1:02d}"
 
 
+def literal_matcher(indexed_terms: set[str], aliases: dict[str, list[str]]):
+    """An independent literal check for the latest month, not another tokenizer."""
+    names = {}
+    for term in sorted(indexed_terms):
+        for spelling in [term, *aliases.get(term, [])]:
+            names[spelling.casefold()] = term
+    patterns = []
+    for spelling in sorted(names, key=lambda s: (-len(s), s)):
+        start = r"(?<![a-z0-9])" if spelling[0].isascii() else ""
+        end = r"(?![a-z0-9])" if spelling[-1].isascii() else ""
+        patterns.append(start + re.escape(spelling) + end)
+    pattern = re.compile("|".join(patterns) or r"(?!)")
+
+    def matches(title: str) -> set[str]:
+        plain = EMAIL_RE.sub(" ", URL_RE.sub(" ", normalize_title_text(title)))
+        text = " ".join(plain.casefold().split())
+        return {names[m.group()] for m in pattern.finditer(text)}
+
+    return matches
+
+
 def collect_candidates(
     source_db: Path,
     token_cache: Path,
@@ -48,11 +76,16 @@ def collect_candidates(
     min_nodes: int,
     limit: int,
     coverage: dict | None = None,
+    *,
+    member_families: dict[str, str] | None = None,
+    aliases: dict[str, list[str]] | None = None,
+    grouped_terms: set[str] | None = None,
+    review: dict | None = None,
 ) -> list[dict]:
     current_start = previous_period(default_end_period, 11)
     previous_start = previous_period(default_end_period, 23)
     previous_end = previous_period(default_end_period, 12)
-    source = sqlite3.connect(f"file:{source_db}?mode=ro", uri=True)
+    source = connect_public_source(source_db)
     source.row_factory = sqlite3.Row
     source.execute(
         "ATTACH DATABASE ? AS token_cache", (f"file:{token_cache}?mode=ro",)
@@ -74,16 +107,45 @@ def collect_candidates(
     eligible_titles = 0
     covered_titles = 0
     indexed_assignments = 0
+    families = member_families or {}
+    recent_start = previous_period(default_end_period, 3)
+    indexed_counts = Counter()
+    monthly_counts = Counter()
+    monthly_authors = defaultdict(set)
+    monthly_nodes = defaultdict(set)
+    monthly_samples = defaultdict(lambda: deque(maxlen=3))
+    literal_misses = Counter()
+    miss_samples = defaultdict(lambda: deque(maxlen=3))
+    find_literals = literal_matcher(indexed_terms, aliases or {})
+    case_names = {term.casefold(): term for term in indexed_terms}
+    case_variants = Counter()
     for row in source.execute(query, (MIN_VALID_CREATE_AT,)):
         period = period_of(row["create_at"])
         if period > default_end_period or (row["node"] or "").casefold() in EXCLUDED_NODES:
             continue
-        row_terms = cached_title_tokens(row)
+        row_terms = expand_content_families(cached_title_tokens(row), families)
         indexed = row_terms & indexed_terms
         terms = row_terms - indexed_terms
         eligible_titles += 1
         covered_titles += int(bool(indexed))
         indexed_assignments += len(indexed)
+        if review is not None:
+            indexed_counts.update(indexed)
+            case_variants.update({
+                (term, case_names[term.casefold()]) for term in terms
+                if term.casefold() in case_names and case_names[term.casefold()] not in indexed
+            })
+            if period == default_end_period:
+                for term in terms:
+                    monthly_counts[term] += 1
+                    if row["author"]:
+                        monthly_authors[term].add(row["author"])
+                    if row["node"]:
+                        monthly_nodes[term].add(row["node"])
+                    monthly_samples[term].append(row["id"])
+                for term in find_literals(row["title"]) - indexed:
+                    literal_misses[term] += 1
+                    miss_samples[term].append(row["id"])
         counts.update(terms)
         for term in terms:
             period_counts[term][period] += 1
@@ -94,6 +156,36 @@ def collect_candidates(
             previous_total += 1
             previous_counts.update(terms)
 
+    if review is not None:
+        # A lower review threshold surfaces new words before the yearly list.
+        # It never changes the eligibility thresholds for the published index.
+        rising = []
+        for term, count in monthly_counts.items():
+            if count < 5 or len(monthly_authors[term]) < 3 or len(monthly_nodes[term]) < 2:
+                continue
+            previous = sum(n for month, n in period_counts[term].items()
+                           if recent_start <= month < default_end_period)
+            if count * 3 < previous * 2:
+                continue
+            rising.append({"term": term, "titles": count, "previous_3m": previous,
+                           "first_seen": min(period_counts[term]), "ids": list(monthly_samples[term])})
+        review.update({
+            "period": default_end_period,
+            "rising_unindexed": sorted(rising, key=lambda r: (-r["titles"], r["term"]))[:limit],
+            "case_variants": [
+                {"variant": variant, "term": term, "titles": count}
+                for (variant, term), count in sorted(case_variants.items(), key=lambda x: (-x[1], x[0]))[:limit]
+            ],
+            "literal_misses": [
+                {"term": term, "titles": count, "ids": list(miss_samples[term])}
+                for term, count in sorted(literal_misses.items(), key=lambda x: (-x[1], x[0]))[:limit]
+            ],
+            "ungrouped": [
+                {"term": term, "titles": indexed_counts[term]}
+                for term in sorted(indexed_terms - (grouped_terms or set()),
+                                   key=lambda t: (-indexed_counts[t], t))[:limit]
+            ],
+        })
     eligible = {term for term, count in counts.items() if count >= min_count}
     authors: dict[str, set[str]] = defaultdict(set)
     nodes: dict[str, set[str]] = defaultdict(set)
@@ -105,7 +197,7 @@ def collect_candidates(
         period = period_of(row["create_at"])
         if period > default_end_period or (row["node"] or "").casefold() in EXCLUDED_NODES:
             continue
-        row_terms = cached_title_tokens(row)
+        row_terms = expand_content_families(cached_title_tokens(row), families)
         indexed = row_terms & indexed_terms
         for term in row_terms & eligible:
             if row["author"]:
@@ -212,17 +304,25 @@ def main() -> None:
             args.source_db, args.analysis_dir, MIN_VALID_CREATE_AT, token_cache
         )
     coverage = {}
+    review = {}
+    _, families = content_family_config(args.analysis_dir)
+    grouped = {term for group in index["content_groups"] for term in group["terms"]}
+    grouped.update(child for child, parent in families.items() if parent in grouped)
     rows = collect_candidates(
         args.source_db,
         token_cache,
         set(index.get("terms", {})),
-        _configured_content_terms(args.analysis_dir),
+        _confirmed_detail_terms(args.analysis_dir),
         index["metadata"]["default_end_period"],
         args.min_count,
         args.min_authors,
         args.min_nodes,
         args.limit,
         coverage,
+        member_families=families,
+        aliases={term: item.get("aliases", []) for term, item in index["terms"].items()},
+        grouped_terms=grouped,
+        review=review,
     )
     previous_terms = set()
     if args.output.exists():
@@ -249,6 +349,7 @@ def main() -> None:
             "cache": cache_summary,
             "coverage": coverage,
         },
+        "review": review,
         "changes": {
             "added": sorted(current_terms - previous_terms),
             "removed": sorted(previous_terms - current_terms),

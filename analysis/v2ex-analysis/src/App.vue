@@ -1153,9 +1153,7 @@ async function openGlobalEntity(result: { type: "tag" | "term" | "node" | "membe
     await openMemberProfile(result.value)
     return
   }
-  activeTab.value = "content"
-  contentView.value = "content-detail"
-  selectedContentTerm.value = result.value
+  await openContentDetail(result.value)
 }
 
 const postSummary = computed(() => {
@@ -1703,6 +1701,11 @@ async function openTopicDetail(tag: string) {
 async function openContentDetail(term: string) {
   activeTab.value = "content"
   contentView.value = "content-detail"
+  // Normalizing a legacy URL alias is not a user change of keyword.
+  if (selectedContentTerm.value !== term) {
+    comparedContentTerms.value = []
+    selectedContentDetailPeriod.value = ""
+  }
   selectedContentTerm.value = term
 }
 
@@ -3658,11 +3661,6 @@ watch(selectedTag, async () => {
   } catch (error) {
     reportLoadError(error, context)
   }
-})
-watch(selectedContentTerm, () => {
-  if (applyingUrlState || loading.value) return
-  comparedContentTerms.value = []
-  selectedContentDetailPeriod.value = ""
 })
 watch(comparedTags, async () => {
   if (applyingUrlState || loading.value) return

@@ -4,6 +4,7 @@ import { Search } from "@lucide/vue"
 import PageHeader from "../components/PageHeader.vue"
 import PeriodSelect from "../components/PeriodSelect.vue"
 import { getJson } from "../services/dataClient"
+import { matchesSearch, normalizeSearch } from "../utils/search"
 
 type CatalogType = "topics" | "content" | "nodes"
 type CatalogSort = "count" | "name"
@@ -16,6 +17,7 @@ type CatalogEntry = {
   label: string
   total: number
   groups: string[]
+  aliases?: string[]
   note?: string
 }
 
@@ -183,7 +185,8 @@ const entries = computed<CatalogEntry[]>(() => {
         value,
         label: value,
         total: Number(entry.total || 0),
-        groups: itemGroups.value.get(normalize(entry.family || value)) || [],
+        aliases: entry.aliases,
+        groups: itemGroups.value.get(normalize(value)) || itemGroups.value.get(normalize(entry.family || value)) || [],
         note,
       }
     })
@@ -198,9 +201,9 @@ const entries = computed<CatalogEntry[]>(() => {
 })
 
 const filteredEntries = computed(() => {
-  const needle = normalize(query.value)
+  const needle = normalizeSearch(query.value)
   return entries.value
-    .filter(entry => !needle || normalize(`${entry.label} ${entry.value}`).includes(needle))
+    .filter(entry => !needle || matchesSearch(entry, needle))
     .filter(entry => !props.group || entry.groups.includes(props.group))
     .sort((left, right) => props.sort === "count"
       ? right.total - left.total || collator.compare(left.label, right.label)

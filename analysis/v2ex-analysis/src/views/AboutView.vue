@@ -70,6 +70,7 @@ const emit = defineEmits<{ catalog: [] }>()
           <ul class="about-definitions">
             <li><strong>话题。</strong>帖子携带的 V2EX 原始标签。同义写法合并统计，一篇帖子可以有多个话题。</li>
             <li><strong>标题关键词。</strong>通过标题分词、同义写法合并和人工词表识别产品、事件和概念。同一关键词在每个标题中只计一次，话题与标题关键词分别计数。</li>
+            <li><strong>关键词组。</strong>例如，MBP 归入 MacBook Pro。MacBook 系列汇总 Pro 和 Air 等型号，同一帖子只计一次。各型号也可单独查看。</li>
             <li><strong>关键词筛选。</strong>普通词至少出现 20 次，人工复核的 AI 与理财实体可放宽至 10 次。收录时结合词义、使用时间、作者和节点覆盖，并过滤泛词及集中推广的表达。歧义词优先保留“中国移动”“云原生”等完整组合。</li>
           </ul>
           <h3>代表帖子与评论</h3>

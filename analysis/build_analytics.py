@@ -250,6 +250,7 @@ SOURCE_STATE_VERSION = 5
 ANALYSIS_CONFIG_FILES = (
     "community_events.json",
     "content_detail_terms.txt",
+    "content_index_only_terms.txt",
     "content_low_volume_terms.txt",
     "content_families.json",
     "content_groups.json",

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Plus, Search, X } from "@lucide/vue"
 import { comparisonColors } from "../chartTheme"
 import type { SearchOption } from "../types/analytics"
+import { matchesSearch, normalizeSearch } from "../utils/search"
 
 const props = withDefaults(defineProps<{
   label: string
@@ -45,11 +46,9 @@ const suggestedOptions = computed(() => {
 })
 const showingSuggestions = computed(() => !query.value.trim() && props.suggestedValues !== undefined)
 const filteredOptions = computed(() => {
-  const needle = query.value.trim().toLocaleLowerCase("zh-CN")
+  const needle = normalizeSearch(query.value)
   const matches = needle
-    ? availableOptions.value.filter(option => (
-      `${option.label} ${option.value} ${option.meta || ""}`.toLocaleLowerCase("zh-CN").includes(needle)
-    ))
+    ? availableOptions.value.filter(option => matchesSearch(option, needle, option.meta))
     : suggestedOptions.value
   return matches.slice(0, 100)
 })

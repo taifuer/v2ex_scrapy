@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { FileText, LoaderCircle, Network, Search, Tag, UserRound, X } from "@lucide/vue"
 import { getJson } from "../services/dataClient"
+import { matchesSearch, normalizeSearch } from "../utils/search"
 
 type EntityType = "tag" | "term" | "node" | "member"
 type EntityResult = {
@@ -10,6 +11,7 @@ type EntityResult = {
   label: string
   meta: string
   total: number
+  aliases?: string[]
 }
 type SuggestionItem = { value: string; count: number }
 type SuggestionPayload = {
@@ -20,7 +22,7 @@ type SuggestionPayload = {
 type CountIndexEntry = { total?: number }
 type MemberIndexEntry = { topics?: number; comments?: number }
 type TagIndexPayload = { tags?: Record<string, CountIndexEntry> }
-type TermIndexPayload = { terms?: Record<string, CountIndexEntry> }
+type TermIndexPayload = { terms?: Record<string, CountIndexEntry & { aliases?: string[] }> }
 type NodeIndexPayload = { nodes?: Record<string, CountIndexEntry> }
 type MemberIndexPayload = { members?: Record<string, MemberIndexEntry> }
 
@@ -50,15 +52,15 @@ const typeLabels: Record<EntityType, string> = {
 const typeIcons = { tag: Tag, term: FileText, node: Network, member: UserRound }
 
 const results = computed(() => {
-  const needle = query.value.trim().toLocaleLowerCase("zh-CN")
+  const needle = normalizeSearch(query.value)
   if (!needle) return []
   return entities.value
-    .filter(item => `${item.label} ${item.value}`.toLocaleLowerCase("zh-CN").includes(needle))
+    .filter(item => matchesSearch(item, needle))
     .sort((a, b) => {
       const aLabel = a.label.toLocaleLowerCase("zh-CN")
       const bLabel = b.label.toLocaleLowerCase("zh-CN")
-      const aExact = aLabel === needle ? 0 : aLabel.startsWith(needle) ? 1 : 2
-      const bExact = bLabel === needle ? 0 : bLabel.startsWith(needle) ? 1 : 2
+      const aExact = aLabel === needle || a.aliases?.includes(needle) ? 0 : aLabel.startsWith(needle) ? 1 : 2
+      const bExact = bLabel === needle || b.aliases?.includes(needle) ? 0 : bLabel.startsWith(needle) ? 1 : 2
       return aExact - bExact || b.total - a.total || a.label.localeCompare(b.label, "zh-CN")
     })
     .slice(0, 40)
@@ -95,6 +97,7 @@ async function loadEntities() {
         type: "tag" as const, value, label: value, total: Number(entry.total || 0), meta: `${Number(entry.total || 0).toLocaleString("zh-CN")} 帖子`,
       })),
       ...Object.entries(termIndex.terms || {}).map(([value, entry]) => ({
+        aliases: entry.aliases,
         type: "term" as const, value, label: value, total: Number(entry.total || 0), meta: `${Number(entry.total || 0).toLocaleString("zh-CN")} 个相关标题`,
       })),
       ...Object.entries(nodeIndex.nodes || {}).map(([value, entry]) => ({

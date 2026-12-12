@@ -8,9 +8,10 @@ import html
 import json
 import random
 import re
-import sqlite3
 import sys
 from collections import defaultdict
+from contextlib import closing
+from itertools import chain
 from pathlib import Path
 
 
@@ -18,8 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from analysis.content_hotspots import TitleTokenizer  # noqa: E402
-from scripts.evaluate_title_keywords import load_gold, rule_fingerprint  # noqa: E402
+from analysis.content_hotspots import EXCLUDED_NODES, TitleTokenizer  # noqa: E402
+from analysis.publication import connect_public_source  # noqa: E402
+from scripts.evaluate_title_keywords import load_gold, rule_fingerprint, title_key  # noqa: E402
 
 
 ANALYSIS_DIR = ROOT / "analysis"
@@ -103,25 +105,24 @@ def sample_real_titles(
     rng = random.Random(seed)
     fallback_rng = random.Random(seed + 1)
 
-    last_id = 0
-    while True:
-        source = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    excluded = {title_key(title) for title in existing_titles}
+    with closing(connect_public_source(database)) as source:
         rows = source.execute(
             """
             SELECT id, title, node,
                    strftime('%Y-%m', create_at, 'unixepoch', '+8 hours') AS period
             FROM topic
-            WHERE clicks >= 0 AND create_at >= ? AND title != '' AND id > ?
+            WHERE clicks >= 0 AND create_at >= ? AND title != ''
             ORDER BY id
-            LIMIT ?
             """,
-            (MIN_VALID_CREATE_AT, last_id, max(1, batch_size)),
-        ).fetchall()
-        source.close()
-        if not rows:
-            break
-        for topic_id, title, node, period in rows:
-            if title in existing_titles or not period or str(period) > end_period:
+            (MIN_VALID_CREATE_AT,),
+        )
+        batches = iter(lambda: rows.fetchmany(max(1, batch_size)), [])
+        for topic_id, title, node, period in chain.from_iterable(batches):
+            if not period or str(period) > end_period or (node or "").casefold() in EXCLUDED_NODES:
+                continue
+            key = title_key(title)
+            if not key or key in excluded:
                 continue
             band = period_band(str(period))
             if band == "outside":
@@ -151,24 +152,27 @@ def sample_real_titles(
                 max(sample_size * 3, sample_size),
                 fallback_rng,
             )
-        last_id = int(rows[-1][0])
-        if len(rows) < max(1, batch_size):
-            break
-
     selected = []
-    selected_ids = set()
+    selected_titles = set()
     for stratum in strata:
-        for row in reservoirs.get(stratum, []):
-            if row["topic_id"] in selected_ids:
+        available = reservoirs[stratum] + [row for row in fallback if row["stratum"] == stratum]
+        remaining = quotas[stratum]
+        for row in available:
+            if not remaining:
+                break
+            key = title_key(row["title"])
+            if key in selected_titles:
                 continue
             selected.append(row)
-            selected_ids.add(row["topic_id"])
+            selected_titles.add(key)
+            remaining -= 1
     if len(selected) < sample_size:
         for row in fallback:
-            if row["topic_id"] in selected_ids:
+            key = title_key(row["title"])
+            if key in selected_titles:
                 continue
             selected.append(row)
-            selected_ids.add(row["topic_id"])
+            selected_titles.add(key)
             if len(selected) >= sample_size:
                 break
     selected.sort(
@@ -275,6 +279,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--analysis-dir", type=Path, default=ANALYSIS_DIR)
     parser.add_argument("--gold", type=Path, default=DEFAULT_GOLD)
     parser.add_argument("--review", type=Path, default=DEFAULT_REVIEW)
+    parser.add_argument(
+        "--exclude-review", type=Path, action="append", default=[],
+        help="Exclude previously seen titles from a JSONL review; repeat as needed",
+    )
     parser.add_argument("--sample-size", type=int, default=376)
     parser.add_argument("--seed", type=int, default=20260821)
     parser.add_argument("--end-period")
@@ -301,9 +309,14 @@ def main() -> None:
         )
         overview = json.loads(overview_path.read_text(encoding="utf-8"))
         end_period = str(overview["metadata"]["default_end_period"])
+    excluded = {str(row["title"]) for row in gold_rows}
+    if args.holdout:
+        excluded.update(row["title"] for row in load_gold(ROOT / "tests/title_keyword_boundaries.jsonl"))
+    for review_path in args.exclude_review:
+        excluded.update(row["title"] for row in read_jsonl(review_path))
     sampled = sample_real_titles(
         args.source_db,
-        {str(row["title"]) for row in gold_rows},
+        excluded,
         max(1, args.sample_size),
         args.seed,
         end_period,

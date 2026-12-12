@@ -29,6 +29,7 @@ import { chartTooltip, escapeHtml } from "../utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "../utils/representativeComments"
 import { clearLegendHoverAfterSelection, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "../utils/chartLayout"
 import { scrollToSection } from "../utils/scroll"
+import { normalizeSearch } from "../utils/search"
 import { stageHotspotsForRange, type StageHotspotRow } from "../utils/stageHotspots"
 import { formatDateTime, formatKnownNumber, formatNumber, formatPostShare } from "../utils/format"
 
@@ -175,7 +176,7 @@ function toItem(row: HotspotRow): HotspotItem {
 
 const selectedTermModel = computed({
   get: () => props.selectedTerm,
-  set: (value: string) => emit("update:selectedTerm", value),
+  set: (value: string) => selectTerm(value),
 })
 const comparedTermsModel = computed({
   get: () => props.comparedTerms,
@@ -373,13 +374,24 @@ const rankedTermOptions = computed(() => Object.entries(index.value?.terms || {}
     return {
       value: term,
       label: term,
+      aliases: entry.aliases as string[] | undefined,
       total: Number(entry.total || 0),
       meta: `${formatNumber(entry.total)} 个标题 · ${entry.first_period} 至 ${entry.last_period}`,
     }
   })
   .sort((left, right) => right.total - left.total || left.label.localeCompare(right.label, "zh-CN")))
-const searchOptions = computed<SearchOption[]>(() => rankedTermOptions.value
-  .map(({ value, label, meta }) => ({ value, label, meta })))
+const searchOptions = computed<SearchOption[]>(() => rankedTermOptions.value)
+const termNames = computed(() => {
+  const names = new Map<string, string>()
+  for (const { value, aliases } of rankedTermOptions.value) {
+    names.set(normalizeSearch(value), value)
+    for (const alias of aliases || []) names.set(alias, value)
+  }
+  return names
+})
+function resolveTerm(value: string) {
+  return termNames.value.get(normalizeSearch(value)) || ""
+}
 const comparisonRelatedCounts = computed(() => new Map<string, number>(
   (detail.value?.related_terms || []).map((item: any[]) => [String(item[0]), Number(item[1] || 0)]),
 ))
@@ -387,11 +399,12 @@ const comparisonSuggestedValues = computed(() =>
   (detail.value?.related_terms || []).slice(0, 20).map((item: any[]) => String(item[0])),
 )
 const comparisonOptions = computed<SearchOption[]>(() => rankedTermOptions.value
-  .map(({ value, label, meta }) => {
+  .map(({ value, label, meta, aliases }) => {
     const relatedCount = comparisonRelatedCounts.value.get(value)
     return {
       value,
       label,
+      aliases,
       meta: relatedCount
         ? `共同出现于 ${formatNumber(relatedCount)} 个标题`
         : meta,
@@ -1057,7 +1070,8 @@ async function loadComparisonDetails(values = props.comparedTerms) {
   if (!index.value) return
   comparisonError.value = ""
   const normalized = values
-    .filter((term, termIndex) => term !== props.selectedTerm && values.indexOf(term) === termIndex && Boolean(index.value.terms?.[term]))
+    .map(resolveTerm)
+    .filter((term, termIndex, terms) => term && term !== props.selectedTerm && terms.indexOf(term) === termIndex)
     .slice(0, 4)
   if (normalized.length !== props.comparedTerms.length || normalized.some((term, termIndex) => term !== props.comparedTerms[termIndex])) {
     emit("update:comparedTerms", normalized)
@@ -1083,12 +1097,7 @@ async function loadComparisonDetails(values = props.comparedTerms) {
 }
 
 function selectTerm(term: string) {
-  if (!term) return
-  if (props.mode === "evolution") {
-    emit("openDetail", term)
-    return
-  }
-  emit("update:selectedTerm", term)
+  if (term) emit("openDetail", term)
 }
 
 function groupTermHasDetail(term: string) {
@@ -1136,6 +1145,11 @@ watch(() => props.trendMetric, () => {
 })
 watch(() => props.selectedTerm, term => {
   if (props.mode !== "detail" || mountingDetail) return
+  const name = resolveTerm(term)
+  if (name && name !== term) {
+    emit("update:selectedTerm", name)
+    return
+  }
   if (props.comparedTerms.includes(term)) {
     emit("update:comparedTerms", props.comparedTerms.filter(value => value !== term))
   }
@@ -1166,9 +1180,7 @@ onMounted(async () => {
       await loadRows()
     } else {
       mountingDetail = true
-      const selected = index.value.terms?.[props.selectedTerm]
-        ? props.selectedTerm
-        : rankedTermOptions.value[0]?.value || ""
+      const selected = resolveTerm(props.selectedTerm) || rankedTermOptions.value[0]?.value || ""
       if (selected !== props.selectedTerm) emit("update:selectedTerm", selected)
       await nextTick()
       loading.value = false
@@ -1271,7 +1283,7 @@ onBeforeUnmount(() => {
           <article class="analysis-block full aggregate-group-panel">
             <header>
               <h2>关键词板块</h2>
-              <p>按照固定词表将标题关键词汇总为可复核板块，用于观察单个关键词之外的整体结构。</p>
+              <p>按关键词归类，结合标题和节点区分多义词。同一帖子在每个板块内只计一次。</p>
             </header>
             <AggregateGroupCards
               v-if="visible && !groupsLoading && !groupsError"

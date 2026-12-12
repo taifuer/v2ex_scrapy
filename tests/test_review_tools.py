@@ -5,7 +5,7 @@ from pathlib import Path
 
 from scripts.audit_public_access import classify
 from scripts.compare_keyword_exports import compare
-from scripts.evaluate_title_keywords import load_holdout
+from scripts.evaluate_title_keywords import dashboard_review_rows, load_holdout, sample_fingerprint
 from scripts.sample_title_keyword_gold import append_approved, build_review_rows
 
 
@@ -46,3 +46,23 @@ class ReviewToolsTest(unittest.TestCase):
         self.assertEqual(report["added"], {"new": 4})
         self.assertEqual(report["removed"], {"old": 3})
         self.assertEqual(report["changed"][0]["delta"], 5)
+
+    def test_model_annotations_require_the_unseen_sample_and_indexed_terms(self):
+        rows = build_review_rows([{"title": "A new example", "topic_id": 7, "stratum": "test"}], None, True)
+        labels = {
+            "scope": "dashboard_model_review",
+            "sample_sha256": sample_fingerprint(rows),
+            "labels": {"7": ["AI"]},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            gold = Path(directory) / "examples.jsonl"
+            gold.write_text(json.dumps({"title": "existing", "expected": []}) + "\n")
+            data = dashboard_review_rows(rows, labels, {"AI"}, gold)
+            self.assertEqual(data[0]["expected"], ["AI"])
+            self.assertEqual(rows[0]["review_status"], "pending")
+            for invalid in ({}, {"7": ["omitted"]}, {"7": ["AI", "AI"]}):
+                with self.assertRaises(ValueError):
+                    dashboard_review_rows(rows, {**labels, "labels": invalid}, {"AI"}, gold)
+            for invalid in ({"suggested": ["AI"]}, {"title": "unseen"}, {"title": "EXISTING"}):
+                with self.assertRaises(ValueError):
+                    dashboard_review_rows([{**rows[0], **invalid}], labels, {"AI"}, gold)

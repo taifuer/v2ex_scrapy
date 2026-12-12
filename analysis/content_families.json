@@ -2,7 +2,31 @@
   "families": [
     {
       "term": "GPT",
-      "members": ["GPT-4", "GPT-5", "GPT-5.6 Sol"]
+      "members": ["GPT-4", "GPT-4o", "GPT-5", "GPT-5.6 Sol"]
+    },
+    {
+      "term": "MacBook",
+      "members": ["MacBook Pro", "MacBook Air"]
+    },
+    {
+      "term": "Windows",
+      "members": ["Windows 10", "Windows 11"]
+    },
+    {
+      "term": "Claude",
+      "members": ["Opus", "Sonnet", "Mythos"]
+    },
+    {
+      "term": "JavaScript",
+      "members": ["JS"]
+    },
+    {
+      "term": "工作",
+      "members": ["找工作", "远程工作"]
+    },
+    {
+      "term": "服务器",
+      "members": ["云服务器"]
     },
     {
       "term": "Agent",

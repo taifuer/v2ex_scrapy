@@ -346,7 +346,9 @@ test("browses the data index without adding a primary navigation item", async ({
   await expect(page).toHaveURL(/catalogType=content/)
   await expect(page.getByLabel("相关板块")).toHaveValue("")
   await page.locator(".catalog-search input").fill("GPT-4")
-  const gpt4 = page.locator(".catalog-list > button").filter({ hasText: "GPT-4" })
+  const keywords = page.locator(".catalog-list > button")
+  await expect(keywords.filter({ has: page.getByText("GPT-4o", { exact: true }) })).toHaveCount(1)
+  const gpt4 = keywords.filter({ has: page.getByText("GPT-4", { exact: true }) })
   await expect(gpt4).toHaveCount(1)
   await expect(gpt4).toHaveAttribute("title", /属于 GPT 关键词组/)
   await gpt4.click()
@@ -998,7 +1000,7 @@ test("keeps content family members searchable outside primary rankings", async (
   const response = await page.request.get("/dynamic-content-hotspots-index.json")
   const index = await response.json()
   expect(index.terms.GPT).toMatchObject({
-    family_members: ["GPT-4", "GPT-5", "GPT-5.6 Sol"],
+    family_members: ["GPT-4", "GPT-4o", "GPT-5", "GPT-5.6 Sol"],
   })
   expect(index.terms["GPT-4"]).toMatchObject({
     family: "GPT", ranked: false, confirmed: true,
@@ -1011,7 +1013,30 @@ test("keeps content family members searchable outside primary rankings", async (
   await page.getByLabel("选择标题关键词").fill("GPT")
   await page.getByRole("option", { name: /^GPT\s/ }).click()
   await expect(page.getByRole("heading", { name: "标题关键词详情：GPT", exact: true })).toBeVisible()
-  await expect(page.locator(".topic-detail-scope-note")).toContainText("包含 GPT-4、GPT-5、GPT-5.6 Sol")
+  await expect(page.locator(".topic-detail-scope-note")).toContainText("包含 GPT-4、GPT-4o、GPT-5、GPT-5.6 Sol")
+})
+
+test("resolves keyword aliases in shared URLs, comparisons, selectors and search", async ({ page }) => {
+  await page.goto("/?tab=content&view=content-detail&term=BTC&termCompare=mbp&termCompare=Bitcoin&contentPeriod=2024-03")
+  await expect(page.locator("#content-term-detail h2")).toHaveText("标题关键词详情：比特币")
+  await expect.poll(() => new URL(page.url()).searchParams.getAll("termCompare")).toEqual(["MacBook Pro"])
+  await expect(page).toHaveURL(/contentPeriod=2024-03/)
+  await page.getByRole("button", { name: "添加对比", exact: true }).click()
+  await page.getByRole("combobox", { name: "搜索对比关键词" }).fill("weChat")
+  await page.getByRole("option", { name: /^微信\s/ }).click()
+  await expect(page.getByRole("button", { name: "移除对比 微信", exact: true })).toBeVisible()
+  await page.getByLabel("选择标题关键词").fill("B  站")
+  await page.getByRole("option", { name: /^Bilibili/ }).click()
+  await expect(page.locator("#content-term-detail h2")).toHaveText("标题关键词详情：Bilibili")
+  await expect.poll(() => new URL(page.url()).searchParams.getAll("termCompare")).toEqual([])
+  await expect(page).not.toHaveURL(/contentPeriod=/)
+  await page.getByRole("button", { name: "全局搜索", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("combobox").fill("ＭＢＰ")
+  const match = dialog.getByRole("option").filter({ hasText: "MacBook Pro" }).filter({ hasText: "标题关键词" })
+  await expect(match).toHaveCount(1)
+  await match.click()
+  await expect(page.locator("#content-term-detail h2")).toHaveText("标题关键词详情：MacBook Pro")
 })
 
 test("loads reviewed life keywords and original topics without forcing period ranks", async ({ page }) => {
@@ -1257,6 +1282,12 @@ test("supports keyboard search and restores focus", async ({ page }) => {
 })
 
 test("opens stable searchable keywords that are not forced into period rankings", async ({ page }) => {
+  const index = await (await page.request.get("/dynamic-content-hotspots-index.json")).json()
+  for (const term of ["购买", "出售", "模式", "小程序", "程序", "iPadOS", "NVIDIA", "PS5", "SwiftUI"]) {
+    expect(index.terms[term]?.confirmed, term).toBe(true)
+  }
+  expect(index.terms.Intel.aliases).toContain("英特尔")
+  expect(index.terms["百度网盘"].aliases).toContain("百度云盘")
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await page.getByRole("button", { name: "全局搜索", exact: true }).click()
   await page.getByRole("combobox", { name: "搜索看板数据" }).fill("Nginx")
