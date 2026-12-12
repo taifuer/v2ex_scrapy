@@ -30,7 +30,7 @@ from analysis.publication import (
 )
 
 if __package__:
-    from .builders.evolution import export_evolution_shards
+    from .builders.evolution import EVOLUTION_FORMAT_VERSION, export_evolution_shards
     from .builders.comments import build_period_comment_heaps
     from .builders.presentation import build_presentation
     from .builders.common import (
@@ -127,7 +127,7 @@ if __package__:
 else:
     from builders.comments import build_period_comment_heaps
     from builders.presentation import build_presentation
-    from builders.evolution import export_evolution_shards
+    from builders.evolution import EVOLUTION_FORMAT_VERSION, export_evolution_shards
     from builders.common import (
         BuildProgress,
         LOCAL_TIMEZONE,
@@ -491,6 +491,8 @@ def write_manifest(component: str, full_build: bool = False, refreshed: tuple[st
         if path.name != manifest_path.name
     }
     write_json(manifest_path, manifest)
+
+
 
 
 def update_about_coverage(write_component: bool = True):
@@ -980,12 +982,13 @@ def build_observation_output(
     previous_topics = total(previous, "topic_count")
     current_comments = total(current, "comment_count")
     previous_comments = total(previous, "comment_count")
-    comment_change = percent_change(current_comments, previous_comments)
-    current_density = current_comments / current_topics
-    previous_density = previous_comments / previous_topics
+    current_density = total(current, "reply_count") / current_topics
+    previous_density = total(previous, "reply_count") / previous_topics
+    current_zero = total(current, "zero_reply_count") / current_topics
+    previous_zero = total(previous, "zero_reply_count") / previous_topics
     analysis_topics = total(analysis, "topic_count")
     analysis_comments = total(analysis, "comment_count")
-    analysis_density = analysis_comments / analysis_topics
+    analysis_density = total(analysis, "reply_count") / analysis_topics
 
     invitation_period = "2024-05"
     invitation_index = next(
@@ -1173,23 +1176,20 @@ def build_observation_output(
         {
             "id": "content-rebalance",
             "category": "话题结构",
-            "title": "技术主线仍在，但话题重心已明显重新分配",
+            "title": "编程、职场与产品创作的发帖量变化",
             "summary": (
-                f"后五年，编程与工程、工作与职场话题板块分别较前五年变化 "
-                f"{percent_change(current_engineering, previous_engineering):+.1f}% 和 "
-                f"{percent_change(current_career, previous_career):+.1f}%；AI 与智能体"
-                f"{change_text(current_ai, previous_ai)}，产品与创造"
-                f"{change_text(current_creation, previous_creation)}。"
+                f"与前五年相比，后五年编程与工程板块的帖子{change_text(current_engineering, previous_engineering)}，"
+                f"工作与职场{change_text(current_career, previous_career)}。"
             ),
             "interpretation": (
-                f"城市与生活话题{change_text(current_home, previous_home)}。"
-                "社区讨论从开发和求职延伸到 AI 工具、产品实践、数字消费与生活经验。"
+                f"同期，产品与创造从 {previous_creation:,} 帖变为 {current_creation:,} 帖，"
+                f"城市与生活从 {previous_home:,} 帖变为 {current_home:,} 帖。"
             ),
             "evidence": "话题板块对比",
             "confidence": "高",
             "stats": [
                 {"value": f"{percent_change(current_engineering, previous_engineering):+.1f}%", "label": "编程与工程"},
-                {"value": f"{percent_change(current_ai, previous_ai):+.1f}%", "label": "AI 与智能体"},
+                {"value": f"{percent_change(current_career, previous_career):+.1f}%", "label": "工作与职场"},
                 {"value": f"{percent_change(current_creation, previous_creation):+.1f}%", "label": "产品与创造"},
             ],
             "links": [link("content", "查看话题演变", view="topics")],
@@ -1199,17 +1199,16 @@ def build_observation_output(
             "category": "规模与参与",
             "title": discussion_title(current_topics, previous_topics, current_density, previous_density),
             "summary": (
-                f"{current_start} 至 {current_end} 共发布 {analysis_topics:,} 个帖子、产生 {analysis_comments:,} 条评论；"
-                f"后 5 年帖子数较前 5 年{change_text(current_topics, previous_topics)}，"
-                f"评论数{change_text(current_comments, previous_comments)}。"
+                f"前五年共有 {previous_topics:,} 个帖子，后五年为 {current_topics:,} 个。"
+                f"零回复帖占比从 {previous_zero:.2%} 变为 {current_zero:.2%}。"
             ),
-            "interpretation": f"同期评论数与发帖数之比由 {previous_density:.1f} 变为 {current_density:.1f}。",
+            "interpretation": "平均回复数按帖子发布的时间分组，包含这些帖子在后续月份收到的回复。",
             "evidence": "数据事实",
             "confidence": "高",
             "stats": [
-                {"value": f"{analysis_topics:,}", "label": "近 10 年帖子"},
-                {"value": f"{analysis_comments:,}", "label": "近 10 年评论"},
-                {"value": f"{analysis_density:.1f}", "label": "十年评论 / 帖子"},
+                {"value": f"{previous_density:.1f} 条", "label": "前五年每帖回复"},
+                {"value": f"{current_density:.1f} 条", "label": "后五年每帖回复"},
+                {"value": f"{(current_zero - previous_zero) * 100:+.2f}", "label": "零回复率变化（百分点）"},
             ],
             "links": [link("overview", "查看规模变化")],
         },
@@ -1222,7 +1221,7 @@ def build_observation_output(
                 f"{members_after:,.0f} 人，{change_text(members_after, members_before)}。"
             ),
             "interpretation": (
-                f"同期帖子和评论月均值仅分别变化 {topics_after_change:.1f}% 和 {comments_after_change:.1f}%。"
+                f"同期月均发帖量和评论量的变化幅度分别为 {topics_after_change:+.1f}% 和 {comments_after_change:+.1f}%。"
                 "邀请码于 2024-05-06 生效，新增成员按公开档案中的注册时间统计。"
             ),
             "evidence": "事实 + 背景推断",
@@ -1250,21 +1249,20 @@ def build_observation_output(
             "category": "话题变化",
             "title": "AI 讨论从聊天产品扩展到模型与编码智能体",
             "summary": (
-                f"话题数据中，ChatGPT 于 {chatgpt_peak[1]} 达到月峰值 {chatgpt_peak[0]}，"
-                f"AI 于 {ai_peak[1]} 达到 {ai_peak[0]}；标题关键词中，最近 12 个月 Codex、"
+                f"ChatGPT 话题在 {chatgpt_peak[1]} 达到月度峰值（{chatgpt_peak[0]} 帖），"
+                f"AI 话题在 {ai_peak[1]} 达到峰值（{ai_peak[0]} 帖）。近 12 个月，Codex、"
                 f"Claude Code 和 Agent 分别出现在 {codex_recent:,}、{claude_code_recent:,} 和 "
-                f"{agent_recent:,} 个帖子中。"
+                f"{agent_recent:,} 个帖子标题中。"
             ),
             "interpretation": (
-                f"‘模型’话题在 {model_peak[1]} 达到月峰值 {model_peak[0]}；标题中的 Codex、Claude Code "
+                f"“模型”话题在 {model_peak[1]} 达到月度峰值（{model_peak[0]} 帖）。标题关键词 Codex、Claude Code "
                 f"和 Agent 则分别在 {codex_peak[1]}、{claude_code_peak[1]} 和 {agent_peak[1]} 达到峰值。"
                 + (
-                    f"与此同时，Java 和 Python 最近 12 个月分别为各自滚动峰值的 "
+                    f"近 12 个月，Java 和 Python 话题的帖子数分别为各自连续 12 个月最高值的 "
                     f"{recent_java / java_peak[0] * 100:.1f}% 和 {recent_python / python_peak[0] * 100:.1f}%。"
                     if java_peak[0] and python_peak[0]
                     else ""
                 )
-                + "讨论从聊天产品延伸到模型选择、编码代理和工作流。"
             ),
             "evidence": "话题 + 标题关键词",
             "confidence": "高",
@@ -1283,12 +1281,12 @@ def build_observation_output(
         {
             "id": "subscription-collaboration",
             "category": "数字消费",
-            "title": "拼车、会员与订阅正在形成新的社区协作场景",
+            "title": "拼车与会员订阅话题的发帖量变化",
             "summary": (
-                f"前后五年相比，‘拼车’话题从 {subscription_changes['拼车'][0]:,} 变为 "
-                f"{subscription_changes['拼车'][1]:,}，‘88vip’从 {subscription_changes['88vip'][0]:,} 变为 "
-                f"{subscription_changes['88vip'][1]:,}，‘订阅’从 {subscription_changes['订阅'][0]:,} 变为 "
-                f"{subscription_changes['订阅'][1]:,}。"
+                f"与前五年相比，后五年“拼车”话题的发帖量从 {subscription_changes['拼车'][0]:,} 帖变为 "
+                f"{subscription_changes['拼车'][1]:,} 帖，“88vip”从 {subscription_changes['88vip'][0]:,} 帖变为 "
+                f"{subscription_changes['88vip'][1]:,} 帖，“订阅”从 {subscription_changes['订阅'][0]:,} 帖变为 "
+                f"{subscription_changes['订阅'][1]:,} 帖。"
             ),
             "interpretation": (
                 "在这些帖子中，成员比较订阅价格、讨论账号风险，也会发帖找人合租、拆分会员权益。"
@@ -1312,7 +1310,7 @@ def build_observation_output(
         {
             "id": "apple-mainline",
             "category": "话题结构",
-            "title": "Apple 生态是十年间最稳定的社区主线之一",
+            "title": "近十年，Apple 生态相关帖子约占一成",
             "summary": (
                 f"最近十年 Apple 生态覆盖 {apple_topics:,} 个帖子，占全部帖子 {apple_share:.2f}%；"
                 f"前五年占比为 {apple_previous_share:.2f}%，后五年为 {apple_current_share:.2f}%。"
@@ -1343,13 +1341,13 @@ def build_observation_output(
         {
             "id": "interaction-value-split",
             "category": "内容偏好",
-            "title": "收藏与感谢对应两套不同的内容价值",
+            "title": "收藏榜与感谢榜的内容差异",
             "summary": (
-                f"收藏 Top 20 与感谢 Top 20 只有 {interaction_overlap} 个帖子重合；收藏榜中有 "
+                f"收藏榜与感谢榜前 20 名中有 {interaction_overlap} 个帖子重合。收藏榜中有 "
                 f"{favorite_programmer_count} 个来自程序员节点，感谢榜中有 {thanked_life_count} 个来自生活节点。"
             ),
             "interpretation": (
-                "收藏更偏向以后还会用到的工具、教程、清单和办事指南；感谢则更多流向原创调查、产品复盘、公共经验和个人叙事。"
+                "收藏榜以工具、教程、资源清单和办事指南为主，感谢榜则多见原创调查、产品复盘和个人经历。"
                 f"感谢榜首是《{thanked_post['title']}》。"
             ),
             "evidence": "累计互动快照",
@@ -1375,9 +1373,9 @@ def build_observation_output(
         {
             "id": "comment-language",
             "category": "评论表达",
-            "title": "感谢 Top 100 评论中，有多少是短回复？",
+            "title": "热门评论的长度分布",
             "summary": (
-                f"感谢最多的 100 条评论中，正文长度中位数仅 {thanked_comment_median} 个字符，"
+                f"感谢最多的 100 条评论中，正文长度中位数为 {thanked_comment_median} 个字符，"
                 f"其中 {short_thanked_comments} 条不超过 30 个字符。"
             ),
             "interpretation": (
@@ -1397,14 +1395,14 @@ def build_observation_output(
         {
             "id": "workday-community",
             "category": "活跃节律",
-            "title": "V2EX 的社区节律与工作日高度重合",
+            "title": "周内发帖与评论的高峰时段",
             "summary": (
-                f"近 10 年有 {work_topics / activity_topics * 100:.1f}% 的帖子和 "
-                f"{work_comments / activity_comments * 100:.1f}% 的评论发生在工作日 9:00–17:00。"
+                f"周一至周五每天 9:00 至 18:00 合计 45 小时，占一周的 {45 / 168:.1%}，"
+                f"这一时段集中发布了 {work_topics / activity_topics:.1%} 的帖子和 {work_comments / activity_comments:.1%} 的评论。"
             ),
             "interpretation": (
-                f"发帖峰值位于{weekday_names[topic_peak[0]]} {topic_peak[1]} 时，评论峰值位于"
-                f"{weekday_names[comment_peak[0]]} {comment_peak[1]} 时。"
+                f"按星期和小时细分，累计发帖最多的是{weekday_names[topic_peak[0]]} {topic_peak[1]} 点，"
+                f"评论最多的是{weekday_names[comment_peak[0]]} {comment_peak[1]} 点。"
             ),
             "evidence": "数据事实",
             "confidence": "高",
@@ -1413,25 +1411,22 @@ def build_observation_output(
                 {"value": f"{work_comments / activity_comments * 100:.1f}%", "label": "工作时段评论"},
                 {"value": f"{weekday_names[comment_peak[0]]} {comment_peak[1]} 时", "label": "评论峰值"},
             ],
-            "links": [link("overview", "查看活跃时段")],
+            "links": [link("overview", "查看活跃时段", anchor="activity-panel")],
         },
         {
             "id": "short-discussion-window",
             "category": "讨论生命周期",
-            "title": "已收录评论主要集中在帖子发布初期",
+            "title": f"{within_24h / eligible_topics:.1%} 的帖子在 24 小时内收到首条回复",
             "summary": (
-                f"发布已满 7 天的统计样本中，{within_1h / eligible_topics * 100:.1f}% 有已收录的 1 小时内首条回复，"
-                f"{within_24h / eligible_topics * 100:.1f}% 有已收录的 24 小时内首条回复。"
+                f"在发布已满 7 天的帖子中，{within_1h / eligible_topics:.1%} 在一小时内收到首条回复，"
+                f"{within_24h / eligible_topics:.1%} 在一天内收到，七天内的比例为 {response_rate:.1f}%。"
             ),
-            "interpretation": (
-                f"7 日内已收录回复的帖子占 {response_rate:.1f}%，发布 7 天后产生的评论占已收录 30 日评论的 "
-                f"{after_7d_share:.1f}%。"
-            ),
+            "interpretation": f"帖子发布后 30 天内的评论中，第 8 至 30 天的评论占 {after_7d_share:.1f}%。",
             "evidence": "数据事实",
             "confidence": "高",
             "stats": [
-                {"value": f"{within_1h / eligible_topics * 100:.1f}%", "label": "1 小时内首回"},
-                {"value": f"{within_24h / eligible_topics * 100:.1f}%", "label": "24 小时内首回"},
+                {"value": f"{within_1h / eligible_topics * 100:.1f}%", "label": "1 小时内获回复"},
+                {"value": f"{within_24h / eligible_topics * 100:.1f}%", "label": "24 小时内获回复"},
                 {"value": f"{after_7d_share:.1f}%", "label": "7 天后评论"},
             ],
             "links": [link("content", "查看生命周期", view="lifecycle")],
@@ -1453,17 +1448,22 @@ def build_observation_output(
             "recent_end": recent_12[-1]["period"],
         },
         "headline": {
-            "title": "技术主线仍在，AI 工具、数字协作与生活经验正在重塑社区讨论",
+            "title": (
+                "发帖量下降，AI 与产品创作讨论增多"
+                if current_topics < previous_topics and current_ai > previous_ai and current_creation > previous_creation
+                else "社区规模与热门话题的变化"
+            ),
             "summary": (
-                f"后五年帖子数较前五年{change_text(current_topics, previous_topics)}，"
+                f"后五年与前五年相比，帖子数{change_text(current_topics, previous_topics)}，"
                 f"评论数{change_text(current_comments, previous_comments)}。"
-                "AI 工具、数字订阅和生活经验提供了观察结构变化的线索；收藏与感谢榜则反映不同的内容偏好。"
+                f"AI 与智能体板块的帖子占比从 {previous_ai / previous_topics:.2%} 变为 {current_ai / current_topics:.2%}，"
+                f"Apple 生态从 {apple_previous_share:.2f}% 变为 {apple_current_share:.2f}%。"
             ),
             "metrics": [
-                {"value": f"{percent_change(current_ai, previous_ai):+.1f}%", "label": "AI 话题板块变化"},
-                {"value": f"{codex_recent:,}", "label": "近 12 月 Codex 标题"},
-                {"value": f"{interaction_overlap} / 20", "label": "收藏与感谢榜重合"},
-                {"value": f"{percent_change(members_after, members_before):.1f}%", "label": "邀请码后新增变化"},
+                {"value": f"{analysis_topics:,}", "label": "近十年帖子"},
+                {"value": f"{analysis_comments:,}", "label": "近十年评论"},
+                {"value": f"{analysis_density:.1f} 条", "label": "平均每帖回复"},
+                {"value": f"{apple_share:.2f}%", "label": "Apple 生态占比"},
             ],
         },
         "presentation": build_presentation(
@@ -3187,8 +3187,11 @@ def build(
     monthly_comment_heaps, annual_comment_heaps = build_period_comment_heaps(
         source, preview_end_candidate, default_end_candidate
     )
+    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+    member_ranges = {}
     member_rank_rows, member_concentration_rows = build_member_ranking_data(
-        source, default_end_period=default_end_candidate, preview_end_period=preview_end_candidate
+        source, default_end_period=default_end_candidate, preview_end_period=preview_end_candidate,
+        write_year=member_range_writer(member_ranges),
     )
     annual_activity = build_annual_activity(source, default_end_candidate, period_metrics)
     scale_distribution_output = build_scale_distribution(
@@ -3292,7 +3295,6 @@ def build(
     )
     analytics.commit()
 
-    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
     incomplete_periods = [period for period in periods if period > default_end_candidate]
     complete_periods = [period for period in periods if period <= default_end_candidate]
     first_reply_complete_through = max(
@@ -3423,6 +3425,7 @@ def build(
             key=lambda item: item["total_thanks"], reverse=True
         )[:MEMBER_RANKING_LIMIT],
         "rank_rows": member_rank_rows,
+        "range_shards": member_ranges,
         "concentration_rows": member_concentration_rows,
     }
     community_output["rank_criteria"] = {
@@ -3676,17 +3679,61 @@ def update_representative_posts():
     update_entity_comments(title_tokens_ready=True)
 
 
+def member_range_writer(shards):
+    def write_year(year, payload):
+        name = f"dynamic-member-ranges-{year}.json"
+        write_json(PUBLIC_DIR / name, payload)
+        shards[year] = name
+    return write_year
+
+
+def upgrade_dashboard_exports():
+    """Bring existing snapshots up to date without rerunning title segmentation."""
+    from analysis.content_hotspots import term_detail_bucket
+
+    index_path = PUBLIC_DIR / "dynamic-content-hotspots-index.json"
+    index = load_json(index_path)
+    terms = index["terms"]
+    if any(entry["bucket"] != term_detail_bucket(term) for term, entry in terms.items()):
+        old = {}
+        expected = set()
+        for term, entry in terms.items():
+            bucket = entry["bucket"]
+            if bucket not in old:
+                old[bucket] = load_json(PUBLIC_DIR / f"dynamic-content-term-details-{bucket}.json")
+            detail = old[bucket]["details"][term]
+            entry["bucket"] = term_detail_bucket(term)
+            path = PUBLIC_DIR / f"dynamic-content-term-details-{entry['bucket']}.json"
+            if path.name in expected:
+                raise ValueError("Duplicate keyword detail filename")
+            expected.add(path.name)
+            write_json(path, {"details": {term: detail}})
+            if load_json(path)["details"][term] != detail:
+                raise ValueError(f"Keyword detail changed: {term}")
+        write_json(index_path, index)
+        remove_stale_json("dynamic-content-term-details-*.json", expected)
+        write_manifest("content_hotspots")
+        print(f"Verified and split {len(terms)} keyword details")
+
+    if "range_shards" not in load_json(PUBLIC_DIR / "dynamic-community.json"):
+        update_community_rankings()
+    if load_json(PUBLIC_DIR / "dynamic-topics.json").get("evolution_format") != EVOLUTION_FORMAT_VERSION:
+        write_manifest("topics")
+
+
 def update_community_rankings():
     limit = MEMBER_RANKING_LIMIT
     output_path = PUBLIC_DIR / "dynamic-community.json"
     output = load_json(output_path)
     overview = load_json(PUBLIC_DIR / "dynamic-overview.json")
     source = connect_public_source(SOURCE_DB)
+    output["range_shards"] = {}
     output["rank_rows"], output["concentration_rows"] = build_member_ranking_data(
         source,
         limit,
         overview["metadata"]["default_end_period"],
         overview["metadata"]["end_period"],
+        write_year=member_range_writer(output["range_shards"]),
     )
     source.close()
     for key in ("top_topic_authors", "top_commenters", "top_thanked"):
@@ -3846,6 +3893,7 @@ if __name__ == "__main__":
     elif args.if_changed:
         changes = source_changes_since_full_build()
         if changes == set():
+            upgrade_dashboard_exports()
             print("Analysis source facts unchanged; skipped analytics build")
         else:
             build(

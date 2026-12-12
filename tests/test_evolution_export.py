@@ -46,7 +46,7 @@ class EvolutionExportTest(unittest.TestCase):
             root = Path(directory)
             source = root / "dynamic-topic-rows-2024.json"
             write_json(source, {
-                "rows": [["2024-01", "AI", 10, 20, 100]],
+                "rows": [["2024-01", "AI", 10, 20, 100], ["2024-11", "AI", 5, 0, 110]],
                 "group_topic_rows": [["2024-01", "ai", "AI", 10]],
             })
             write_json(root / "dynamic-topics.json", {"row_shards": {"2024": source.name}})
@@ -56,14 +56,14 @@ class EvolutionExportTest(unittest.TestCase):
             index = json.loads((root / "dynamic-topics.json").read_text())
             self.assertFalse(stale.exists())
             output = root / index["evolution_shards"]["2024"]
-            self.assertEqual(json.loads(output.read_text())["rows"], [["2024-01", "AI", 10, 20]])
+            self.assertEqual(json.loads(output.read_text())["by_tag"], {"AI": [1, 10, 20, 11, 5, 0]})
             self.assertEqual(json.loads((root / index["group_shards"]["2024"]).read_text())["group_topic_rows"], [["2024-01", "ai", "AI", 10]])
             before = output.stat().st_mtime_ns
             export_evolution_shards(root, write_json)
             self.assertEqual(output.stat().st_mtime_ns, before)
             write_json(source, {"rows": [["2024-01", "AI", 11, 22, 100]]})
             export_evolution_shards(root, write_json)
-            self.assertEqual(json.loads(output.read_text())["rows"][0][2], 11)
+            self.assertEqual(json.loads(output.read_text())["by_tag"]["AI"], [1, 11, 22])
 
 
 if __name__ == "__main__":

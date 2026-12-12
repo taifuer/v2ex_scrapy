@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
 .comparison-chip > button:hover { background: #e9edf2; color: #1d2939; }
 .comparison-trigger { display: inline-flex; height: 36px; align-items: center; gap: 6px; border: 1px solid #c6ced9; border-radius: 5px; background: #fff; color: #344054; padding: 0 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .comparison-trigger:hover:not(:disabled) { border-color: #98a2b3; background: #f8fafb; }
-.comparison-trigger:focus-visible { outline: 3px solid rgba(220, 63, 58, 0.16); outline-offset: 1px; }
+.comparison-trigger:focus-visible { outline: 3px solid rgba(33, 90, 194, 0.16); outline-offset: 1px; }
 .comparison-trigger:disabled { cursor: default; opacity: 0.6; }
 .comparison-trigger small { color: #667085; font-size: 11px; font-weight: 500; }
 .comparison-menu { position: absolute; z-index: 90; top: calc(100% + 6px); right: 0; display: flex; width: min(340px, calc(100vw - 32px)); min-height: 100px; flex-direction: column; overflow: hidden; border: 1px solid #cfd6e1; border-radius: 7px; background: #fff; padding: 6px; box-shadow: 0 14px 34px rgba(16, 24, 40, 0.16); }
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
 .comparison-search { position: relative; display: flex; flex: 0 0 auto; align-items: center; color: #667085; }
 .comparison-search > svg { position: absolute; left: 10px; pointer-events: none; }
 .comparison-search input { width: 100%; height: 38px; border: 1px solid #cfd6e1; border-radius: 5px; color: #1d2939; padding: 0 10px 0 32px; font: inherit; font-size: 13px; outline: 0; }
-.comparison-search input:focus { border-color: #d94841; box-shadow: 0 0 0 3px rgba(220, 63, 58, 0.12); }
+.comparison-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(33, 90, 194, 0.12); }
 .comparison-search input::-webkit-search-cancel-button { display: none; }
 .comparison-options { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding-top: 5px; }
 .comparison-options > button { display: block; width: 100%; min-height: 42px; touch-action: pan-y; border: 0; border-radius: 5px; background: transparent; color: #1d2939; padding: 7px 9px; text-align: left; }

@@ -49,8 +49,8 @@ function rangeLabel(item: StageHotspot) {
           <span></span><i></i>
         </div>
         <div class="stage-hotspot-value">
-          <strong>{{ formatNumber(item.peakCount) }} 帖子</strong>
-          <span>{{ item.lift === null ? "由低基数出现" : `约为基线 ${item.lift.toFixed(1)} 倍` }}</span>
+          <strong>峰值 {{ formatNumber(item.peakCount) }} 帖</strong>
+          <span>{{ item.lift === null ? "此前少有提及" : `占比为此前的 ${item.lift.toFixed(1)} 倍` }}</span>
         </div>
       </div>
     </div>

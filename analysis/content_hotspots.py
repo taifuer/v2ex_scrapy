@@ -23,7 +23,6 @@ except ImportError:
 
 LOCAL_TIMEZONE = timezone(timedelta(hours=8))
 RANKING_LIMIT = 30
-DETAIL_BUCKET_COUNT = 64
 PERIOD_POST_BUCKET_COUNT = 256
 POSTS_PER_TERM_YEAR = 10
 POSTS_PER_TERM_MONTH = 3
@@ -487,7 +486,11 @@ def _month(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, LOCAL_TIMEZONE).strftime("%Y-%m")
 
 
-def _hashed_bucket(value: str, bucket_count: int = DETAIL_BUCKET_COUNT) -> str:
+def term_detail_bucket(term: str) -> str:
+    return hashlib.sha256(term.encode("utf-8")).hexdigest()[:16]
+
+
+def _hashed_bucket(value: str, bucket_count: int) -> str:
     digest = hashlib.sha1(value.encode("utf-8")).hexdigest()
     return format(int(digest[:8], 16) % bucket_count, "02x")
 
@@ -1311,7 +1314,7 @@ def build_content_hotspots(
         {*year_shards.values(), "dynamic-content-hotspots-index.json"},
     )
 
-    buckets = {format(index, "02x"): {"details": {}} for index in range(DETAIL_BUCKET_COUNT)}
+    buckets = defaultdict(lambda: {"details": {}})
     term_index = {}
     rows_by_term: dict[str, list] = defaultdict(list)
     for rows in rows_by_year.values():
@@ -1340,7 +1343,7 @@ def build_content_hotspots(
     for term in sorted(final_terms, key=str.casefold):
         term_rows = rows_by_term[term]
         term_rows.sort(key=lambda row: row[0])
-        bucket = _hashed_bucket(term)
+        bucket = term_detail_bucket(term)
         period_post_bucket = _hashed_bucket(term, PERIOD_POST_BUCKET_COUNT)
         posts = posts_by_term[term]
         posts.sort(key=lambda post: (post["create_at"], post["score"]), reverse=True)

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter
 from datetime import datetime
+from heapq import nsmallest
+from itertools import groupby
+from typing import Callable
 
 from v2ex_scrapy.change_tracking import MIN_TRACKED_CREATE_AT
 
@@ -12,11 +16,48 @@ MEMBER_RANKING_LIMIT = 10
 MEMBER_CONCENTRATION_LIMITS = (10, 50, 100)
 
 
+def member_range_rankings(months: dict[str, Counter], limit: int) -> dict:
+    """Build exact multi-month leaderboards before truncating the candidate pool."""
+    periods = sorted(months)
+    windows = {}
+    for i, start in enumerate(periods):
+        totals = months[start].copy()
+        for end in periods[i + 1:]:
+            totals.update(months[end])
+            leaders = nsmallest(
+                max(limit, *MEMBER_CONCENTRATION_LIMITS), totals.items(),
+                key=lambda item: (-item[1], item[0].lower(), item[0]),
+            )
+            windows[f"{start}:{end}"] = [
+                leaders[:limit], sum(totals.values()),
+                *(sum(n for _, n in leaders[:size]) for size in MEMBER_CONCENTRATION_LIMITS),
+            ]
+    return windows
+
+
+def export_member_ranges(source, limit, write_year):
+    rows = source.execute("""
+        SELECT period, 'topics', username, topic_count FROM member_topic_period
+        UNION ALL
+        SELECT period, 'comments', username, comment_count FROM member_comment_period
+        ORDER BY 1
+    """)
+    for year, year_rows in groupby(rows, key=lambda row: row[0][:4]):
+        data = {"topics": {}, "comments": {}}
+        for period, month_rows in groupby(year_rows, key=lambda row: row[0]):
+            for months in data.values():
+                months[period] = Counter()
+            for _, metric, name, count in month_rows:
+                data[metric][period][name] = count
+        write_year(year, {key: member_range_rankings(months, limit) for key, months in data.items()})
+
+
 def build_member_ranking_data(
     source: sqlite3.Connection,
     limit: int = MEMBER_RANKING_LIMIT,
     default_end_period: str | None = None,
     preview_end_period: str | None = None,
+    write_year: Callable[[str, dict], None] | None = None,
 ) -> tuple[list[list], list[list]]:
     if source.execute("PRAGMA temp_store").fetchone()[0] != 1:
         source.execute("PRAGMA temp_store = FILE")
@@ -106,6 +147,8 @@ def build_member_ranking_data(
             """,
         )
 
+    if write_year is not None:
+        export_member_ranges(source, limit, write_year)
     source.executescript(
         """
         DROP TABLE temp.member_topic_period;

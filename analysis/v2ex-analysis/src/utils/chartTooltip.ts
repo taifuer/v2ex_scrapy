@@ -6,7 +6,7 @@ export function escapeHtml(value: unknown) {
   })[character] || character)
 }
 
-export function chartTooltip(title: unknown, rows: TooltipRow[], columns = 2, viewportWidth = window.innerWidth) {
+export function chartTooltip(title: unknown, rows: TooltipRow[], columns = 2, viewportWidth = globalThis.innerWidth ?? 1024) {
   const compact = viewportWidth <= 680 || columns === 1
   const width = Math.max(160, Math.min(viewportWidth - 56, compact ? 250 : 380))
   const values = rows.map(row => `<span style="display:flex;align-items:center;gap:8px;min-width:0">`

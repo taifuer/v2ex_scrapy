@@ -440,7 +440,13 @@ def validate():
             evolution_name = topics["evolution_shards"].get(year)
             require(evolution_name == f"dynamic-topic-evolution-{year}.json", f"invalid topic evolution shard: {year}")
             evolution = load(evolution_name)
-            require(evolution.get("rows") == [row[:4] for row in rows], f"topic evolution counts differ: {year}")
+            decoded = []
+            for tag, triples in evolution["by_tag"].items():
+                require(len(triples) % 3 == 0, f"incomplete topic counts: {year} {tag}")
+                for i in range(0, len(triples), 3):
+                    month, posts, replies = triples[i:i + 3]
+                    decoded.append([f"{year}-{month:02}", tag, posts, replies])
+            require(sorted(decoded) == sorted(row[:4] for row in rows), f"topic evolution counts differ: {year}")
             require(evolution.get("stage_hotspots") == payload.get("stage_hotspots"), f"topic stage hotspots differ: {year}")
             group_name = topics.get("group_shards", {}).get(year)
             require(group_name == f"dynamic-topic-groups-{year}.json", f"invalid topic group shard: {year}")
@@ -862,7 +868,11 @@ def validate():
                 all(family_counts.get(row[0], 0) >= row[2] for row in member_detail["rows"]),
                 f"content family period is below member count: {family} < {member}",
             )
-    require(len(list(PUBLIC_DIR.glob("dynamic-content-term-details-*.json"))) == 64, "invalid content detail shard count")
+    require(
+        len(list(PUBLIC_DIR.glob("dynamic-content-term-details-*.json"))) == len(content_detail_shards)
+        == len(content_index["terms"]),
+        "expected one detail file per keyword",
+    )
     require(len(list(PUBLIC_DIR.glob("dynamic-content-period-posts-*.json"))) == 256, "invalid content period post shard count")
     require(
         len(list(PUBLIC_DIR.glob("dynamic-content-period-comments-*.json")))

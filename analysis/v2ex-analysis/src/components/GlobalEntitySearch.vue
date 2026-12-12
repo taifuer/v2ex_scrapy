@@ -212,14 +212,14 @@ onBeforeUnmount(() => {
 
 <template>
   <button ref="trigger" class="icon-button header-search-button" type="button" title="全局搜索（Ctrl/Command+K）" aria-label="全局搜索" aria-keyshortcuts="Control+K Meta+K" @click="showSearch()">
-    <Search :size="17" aria-hidden="true" />
+    <Search :size="20" aria-hidden="true" />
   </button>
 
   <Teleport to="body">
     <div v-if="open" class="global-search-backdrop" @mousedown.self="closeSearch()">
       <section ref="dialog" class="global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="global-search-title" @keydown="handleKeydown">
         <header>
-          <div><span>全站查找</span><h2 id="global-search-title">搜索看板</h2></div>
+          <h2 id="global-search-title">搜索看板</h2>
           <button class="icon-button" type="button" title="关闭" aria-label="关闭全局搜索" @click="closeSearch()"><X :size="18" aria-hidden="true" /></button>
         </header>
         <label class="global-search-input">
@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
                   @mouseenter="activeIndex = suggestionIndex(result)"
                   @click="choose(result)"
                 >
-                  <strong>{{ result.label }}</strong><small>{{ result.total.toLocaleString("zh-CN") }} 次</small>
+                  <strong>{{ result.label }}</strong><small>{{ result.type === "tag" ? "话题" : "关键词" }} · {{ result.total.toLocaleString("zh-CN") }} 帖</small>
                 </button>
               </div>
             </section>

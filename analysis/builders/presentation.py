@@ -7,6 +7,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 from analysis.publication import connect_public_source
 
 from .common import LOCAL_TIMEZONE, comment_prose_text, comment_text, month_for
@@ -563,8 +564,8 @@ def build_presentation(
     community = {
         "topic_change": round(percent_change(current_topics, previous_topics), 1),
         "comment_change": round(percent_change(current_comments, previous_comments), 1),
-        "previous_density": _ratio(previous_comments, previous_topics),
-        "current_density": _ratio(current_comments, current_topics),
+        "previous_avg_replies": _ratio(total(previous_periods, "reply_count"), previous_topics),
+        "current_avg_replies": _ratio(total(current_periods, "reply_count"), current_topics),
         "invitation_period": invitation_period,
         "members_before": round(members_before), "members_after": round(members_after),
         "member_change": round(percent_change(members_after, members_before), 1),
@@ -623,7 +624,7 @@ def build_presentation(
     interaction = {
         "ranking_size": 20, "overlap": overlap,
         "favorite_post": ranking_leader(favorites), "thanked_post": ranking_leader(thanked),
-        "comment_median_length": lengths[len(lengths) // 2] if lengths else 0,
+        "comment_median_length": median(lengths) if lengths else 0,
         "short_comments": sum(length <= 30 for length in lengths),
         "comment_sample_size": len(comments),
         "comment_top_thanks": _known(comments[0].get("thank_count")) if comments else None,
@@ -811,7 +812,7 @@ def build_presentation(
     cooccurrence = _codex_cooccurrence(Path(public_dir), period_set)
     practice_summary = (
         f"全期 {cooccurrence['total']:,} 个 Codex 标题中，{cooccurrence['额度']:,} 个提到额度、"
-        f"{cooccurrence['重置']:,} 个提到重置；案例记录实际使用环节。"
+        f"{cooccurrence['重置']:,} 个提到重置。"
         if cooccurrence else "从试用接口、搭建知识库到等待额度恢复，三篇帖子记录实际使用环节。"
     )
     cooccurrence_note = (
@@ -851,7 +852,7 @@ def build_presentation(
             "每万帖中的城市标题", "帖/万帖", partial=partial, annotations=year_annotations,
         )
     city_summary = (
-        f"累计以{'、'.join(city_order[:2])}居前；{year_label(current_year)}，"
+        f"{'、'.join(city_order[:2])}的累计提及量居前；{year_label(current_year)}，"
         + ("、".join(f"{name} {annual_content[current_year, name]:,} 帖" for name in city_latest[:3])
            + "。" if city_latest else "暂无这五个城市的标题记录。")
         if city_order else "当前区间暂无这五个城市的标题记录。"
@@ -859,12 +860,13 @@ def build_presentation(
     language_context = [f"{name} {recruitment_share(name):.1f}%" for name in ("工程师", "Java", "Python")
                         if recruitment_share(name) is not None]
     language_findings = [{
-        "title": "技术词，也承担岗位描述",
-        "text": "全期标题来自招聘节点的比例：" + "、".join(language_context) + "。",
+        "title": "技术关键词与招聘帖的关联",
+        "text": "标题含以下关键词的帖子中，来自招聘节点的比例分别为：" + "、".join(language_context) + "。",
     }] if language_context else []
     previous_year = str(int(current_year) - 1)
     aligned_previous = [previous_year + period[4:] for period in year_periods[current_year]]
     open_source_findings = []
+    creation_title = "分享创造与开源讨论的变化"
     if all(period in period_set for period in aligned_previous):
         previous_open = count(content_counts, "开源", aligned_previous)
         current_open = count(content_counts, "开源", year_periods[current_year])
@@ -872,10 +874,13 @@ def build_presentation(
             previous_rate = _ratio(previous_open, total(aligned_previous, "topic_count"), 10_000)
             current_rate = _ratio(current_open, year_topics[current_year], 10_000)
             comparison_label = year_label(current_year).replace(current_year, f"{previous_year}→{current_year}", 1)
+            previous_share = _ratio(count(node_counts, "create", aligned_previous), total(aligned_previous, "topic_count"), 100, 2)
+            current_share = _ratio(count(node_counts, "create", year_periods[current_year]), year_topics[current_year], 100, 2)
+            creation_title = f"分享创造占全站发帖的比例从 {previous_share:.2f}% 变为 {current_share:.2f}%"
             open_source_findings = [{
-                "title": ("开源标题比去年同期更密集" if current_rate > previous_rate
-                          else "开源标题，数量与频率一起看"),
-                "text": f"{comparison_label}同月比较：“开源”标题 {previous_open:,}→{current_open:,} 帖，"
+                "title": ("“开源”的标题提及频率同比上升" if current_rate > previous_rate
+                          else "“开源”的标题提及量与频率"),
+                "text": f"{comparison_label} 同期对比：“开源”标题 {previous_open:,}→{current_open:,} 帖，"
                         f"每万帖 {previous_rate}→{current_rate}。"
                         "这些帖子包括项目发布、推荐与求助。",
             }]
@@ -884,8 +889,8 @@ def build_presentation(
         "detail": f"占同期 {_ratio(annual_groups[year, 'finance'], year_topics[year], 100, 2):.2f}%",
     } for year in ("2023", "2025") if year in years]
     model_comparison = (
-        f"2023→2025：模型话题 {annual_tags['2023', '模型']:,}→{annual_tags['2025', '模型']:,}，"
-        f"标题提及 {annual_content['2023', '模型']:,}→{annual_content['2025', '模型']:,}。"
+        f"2023 年至 2025 年，话题帖子数由 {annual_tags['2023', '模型']:,} 降至 {annual_tags['2025', '模型']:,}，"
+        f"标题提及数由 {annual_content['2023', '模型']:,} 增至 {annual_content['2025', '模型']:,}。"
         if all(year in years and year not in partial for year in ("2023", "2025"))
         else "话题按帖子标签计数，标题提及按关键词计数。"
     )
@@ -902,9 +907,9 @@ def build_presentation(
     analysis_note = f"{_window(analysis_periods)}。"
     apple_value = f"{topic_shifts['apple_share']:.2f}%"
     apple_comparison = (
-        f"前后五年帖子份额约 {_ratio(count(group_counts, 'apple', previous_periods), previous_topics, 100, 2):.2f}%"
+        f"前后五年 Apple 生态帖子占比：{_ratio(count(group_counts, 'apple', previous_periods), previous_topics, 100, 2):.2f}%"
         f"→{_ratio(count(group_counts, 'apple', current_periods), current_topics, 100, 2):.2f}%；"
-        if complete_comparison else "当前窗口保留了 Apple 生态的讨论记录；"
+        if complete_comparison else f"所选区间内 Apple 生态帖子占比为 {apple_value}；"
     )
     population = []
     for value, maximum, label in (
@@ -922,27 +927,39 @@ def build_presentation(
         f"{hour_peaks[0]:02d} 点是发帖与评论的共同高峰" if activity_topics and activity_comments and hour_peaks[0] == hour_peaks[1]
         else "发帖与评论的一天"
     )
-    activity_summary = (
-        f"发帖高峰在 {hour_peaks[0]:02d}:00–{hour_peaks[0] + 1:02d}:00，评论高峰在 {hour_peaks[1]:02d}:00–{hour_peaks[1] + 1:02d}:00。"
-        f"12 点评论占全天 {_ratio(hourly_comments[12], activity_comments, 100):.1f}%，"
-        f"14–17 点各小时约占 {min(charts['activity']['series'][1]['values'][14:18]):.1f}%–{max(charts['activity']['series'][1]['values'][14:18]):.1f}%。"
-        if activity_topics and activity_comments else "当前窗口缺少完整的发帖或评论时段统计。"
-    )
+    activity_summary = "当前窗口缺少完整的发帖或评论时段统计。"
+    if activity_topics and activity_comments:
+        activity_summary = (
+            f"每天 {hour_peaks[0]:02d}:00–{hour_peaks[0] + 1:02d}:00 集中了 {hourly_topics[hour_peaks[0]] / activity_topics:.1%} 的帖子，"
+            f"{hour_peaks[1]:02d}:00–{hour_peaks[1] + 1:02d}:00 集中了 {hourly_comments[hour_peaks[1]] / activity_comments:.1%} 的评论。"
+        )
+        if hour_peaks[0] == hour_peaks[1]:
+            activity_summary = (
+                f"每天 {hour_peaks[0]:02d}:00–{hour_peaks[0] + 1:02d}:00 集中了 {hourly_topics[hour_peaks[0]] / activity_topics:.1%} 的帖子"
+                f"和 {hourly_comments[hour_peaks[1]] / activity_comments:.1%} 的评论。"
+            )
+        activity_summary += f"周一至周五 9:00 至 18:00 占一周时间的 {45 / 168:.1%}，贡献了 {rhythm['workday_comment_share']:.1f}% 的评论。"
+
+    def compact_count(value):
+        if value < 10_000:
+            return f"{value:,}"
+        return f"{value / 10_000:.1f}".removesuffix(".0") + " 万"
+
 
     def slide(slide_id, slide_type, chapter, eyebrow, title, summary, note, **extra):
         return {"id": slide_id, "type": slide_type, "chapter": chapter, "eyebrow": eyebrow,
                 "title": title, "summary": summary, "note": note, **extra}
 
     slides = [
-        slide("cover", "cover", "社区全景", "社区数据故事", "V2EX 看板",
-              "从社区规模到讨论变迁，再到一篇值得留下的帖子。", full_note,
-              metrics=[{"value": f"{metadata.get('participant_count', 0) / 10_000:.1f} 万", "label": "用户"},
-                       {"value": f"{all_topics / 10_000:.1f} 万", "label": "帖子"},
-                       {"value": f"{all_comments / 10_000:.1f} 万", "label": "评论"}],
+        slide("cover", "cover", "社区全景", "社区概览", "V2EX 看板",
+              f"{periods[0][:4]} 年至 {end[:4]} 年社区数据概览", full_note,
+              metrics=[{"value": compact_count(metadata.get("participant_count", 0)), "label": "参与用户"},
+                       {"value": compact_count(all_topics), "label": "帖子"},
+                       {"value": compact_count(all_comments), "label": "评论"}],
               definitions=[
-                  {"title": "社区如何变化", "text": "新成员进入速度、发帖规模与讨论强度，描绘出不同的变化曲线。"},
-                  {"title": "大家在关心什么", "text": "从 AI 工具到工作、投资与住房，标题和话题保留了关注点的变迁。"},
-                  {"title": "哪些内容被留下", "text": "课程清单、生活指南、创作过程与互助回应，留下不同的收藏和感谢。"},
+                  {"title": "参与", "text": "邀请码实施前后的月均新增成员、发帖量与评论量。"},
+                  {"title": "话题", "text": "Apple 生态的长期占比与 AI 编程工具的兴起。"},
+                  {"title": "互动", "text": "收藏榜与感谢榜的重合程度及内容差异。"},
               ]),
         slide("scope", "facts", "社区全景", "参与与互动", "浏览、收藏与感谢的规模分布",
               scale_summary,
@@ -950,35 +967,36 @@ def build_presentation(
               **({"panels": scale_panels} if scale_panels else {"definitions": [
                   {"title": "统计范围", "text": _window(periods)},
               ]})),
-        slide("overview", "chart", "社区全景", "年度规模", "新增成员、帖子与评论并不同步",
-              f"后五年帖子量变化 {community['topic_change']:+.1f}%，评论量变化 {community['comment_change']:+.1f}%；"
-              f"同期评论与帖子数量之比从 {community['previous_density']:.1f} 变为 {community['current_density']:.1f}。",
+        slide("overview", "chart", "社区全景", "年度规模", "历年月均新增成员、发帖量与评论量",
+              (f"近十年中，后五年相较前五年的发帖量变化为 {community['topic_change']:+.1f}%，评论量变化为 {community['comment_change']:+.1f}%。"
+               f"平均每帖回复从 {community['previous_avg_replies']:.1f} 条变为 {community['current_avg_replies']:.1f} 条。"
+               if complete_comparison else "按各年已收录的完整月份比较月均新增成员、帖子和评论。"),
               annual_note + "月均值按各年已收录的完整月份计算。", chart="overview"),
-        slide("members", "chart", "社区特征", "成员增长", "新增成员减少，帖子与评论没有同比例减少",
-              f"月均新增成员从 {members_before:,.0f} 降至 {members_after:,.0f}；同期帖子和评论的降幅远小于新增成员。",
+        slide("members", "chart", "社区特征", "成员增长", "邀请码实施前后的社区参与变化",
+              f"月均新增成员由 {members_before:,.0f} 人变为 {members_after:,.0f} 人，月均发帖量和评论量分别变化 {community['topics_after_change']:+.1f}% 和 {community['comments_after_change']:+.1f}%。",
               f"实施前：{_window(before)}；实施后：{_window(after)}。邀请码公告：V2EX #1037849，2024-05。",
               chart="members", metrics=member_metrics),
-        slide("topic-structure", "chart", "社区特征", "讨论构成", "Apple 生态长期占据约一成讨论",
-              apple_comparison + "同时，AI、城市生活与分享创造在后五年占据更多讨论份额。",
+        slide("topic-structure", "chart", "社区特征", "讨论构成", "Apple 生态相关帖子的占比约为一成",
+              apple_comparison + "同期，AI 与智能体、城市与生活、产品与创造板块的帖子占比均上升。",
               f"前五年：{_window(previous_periods)}；后五年：{_window(current_periods)}。板块内按帖子去重。",
               chart="topic_comparison", metrics=[{
                   "value": apple_value, "label": "Apple 生态帖子份额", "detail": _window(analysis_periods),
               }], comments=[selected_comments[3972029]] if 3972029 in selected_comments else []),
         slide("keyword-timeline", "timeline", "社区特征", "关键词演变", "从移动开发到 AI 编码工具",
-              "同一个社区，先后讨论招聘、疫情、新硬件，以及走进日常工作的 AI 工具。",
+              "各阶段的高频标题关键词涵盖招聘、疫情、硬件产品和 AI 编程工具。",
               full_note + "数字为各阶段标题提到该关键词的帖子数。",
               milestones=milestones, findings=language_findings),
-        slide("ai-topics", "chart", "AI 与工具", "原始话题", "ChatGPT 热潮之后，AI 话题继续扩张",
-              f"ChatGPT 在 {peak(tag_counts, 'ChatGPT')['period']} 达到 {peak(tag_counts, 'ChatGPT')['count']:,} 帖的月度峰值；随后，AI 这一更宽泛的话题名持续扩张。",
-              f"{_window(ai_periods)}；原始话题月度帖数，同帖可命中多条曲线。",
+        slide("ai-topics", "chart", "AI 与工具", "原始话题", "ChatGPT 与 AI 话题的月度发帖高峰",
+              f"ChatGPT 话题在 {peak(tag_counts, 'ChatGPT')['period']} 达到月度峰值（{peak(tag_counts, 'ChatGPT')['count']:,} 帖），AI 话题在 {peak(tag_counts, 'AI')['period']} 达到峰值（{peak(tag_counts, 'AI')['count']:,} 帖）。",
+              f"{_window(ai_periods)}；按话题统计各月帖子数，同一帖子可包含多个话题。",
               chart="ai_topics",
-              findings=[{"title": "标签退潮，也可能是命名迁移", "text": model_comparison}]),
-        slide("ai-tools", "chart", "AI 与工具", "标题关键词", "标题里出现了更多模型与编码工具名",
+              findings=[{"title": "“模型”话题与标题关键词对比", "text": model_comparison}]),
+        slide("ai-tools", "chart", "AI 与工具", "标题关键词", "模型与编程工具的标题提及量",
               practice_summary,
               f"{_window(tool_periods)}；每帖每词计一次，Agent 包含同义写法。" + cooccurrence_note,
               chart="ai_tools", post_layout="strip", posts=posts(920519, 1022439, 1233409)),
         slide("career", "chart", "工作与生活", "工作话题", "面试高峰之后，裁员与失业更常被提及",
-              "面试话题在 2020 年出现高峰，裁员与失业此后更突出；具体岗位选择还牵涉家庭团聚与稳定性。",
+              "2020 年，面试话题的发帖频率达到高点。此后，裁员与失业相关话题的发帖频率上升。",
               annual_note + "频率按每万篇同期帖子折算；同一帖可有多个话题。",
               chart="career", metrics=career_peaks, posts=excerpt_posts(1052339)),
         slide("finance", "facts", "工作与生活", "投资理财", "理财讨论在社区中的份额上升",
@@ -986,39 +1004,39 @@ def build_presentation(
               annual_note + "左图为板块帖子占全站的比例；右图为每万篇全站帖子中提及各投资对象的标题数。",
               panels=[{"title": "投资与经济板块", "chart": "finance", "detail": "占同期全站帖子"},
                       {"title": "具体投资对象", "chart": "finance_terms", "detail": "全站标题数 / 万帖"}]),
-        slide("housing", "chart", "工作与生活", "住房话题", "房价之外，还有月供与居住选择",
-              "房贷话题在 2023 年更突出，买房与房价在 2025 年再现高点；租房则长期保持讨论。",
+        slide("housing", "chart", "工作与生活", "住房话题", "房价、房贷与租房话题的变化",
+              "房贷话题在 2023 年出现高峰，买房与房价话题的发帖频率在 2025 年回升。",
               annual_note + "纵轴为每万篇同期帖子中带有该话题的帖子数。",
               chart="housing", posts=excerpt_posts(985269)),
-        slide("creation", "facts", "创造与分享", "分享创造", "分享创造占比上升，开源标题也更密集",
+        slide("creation", "facts", "创造与分享", "分享创造", creation_title,
               open_source_findings[0]["text"] if open_source_findings else "对照分享创造节点份额与开源、独立开发、副业标题的年度频率。",
               annual_note + "左图为节点发帖占比，右图为每万篇全站帖子中的关键词提及数。",
               panels=[{"title": "分享创造节点", "chart": "creation", "detail": "占同期全站帖子"},
                       {"title": "创造相关标题", "chart": "creation_terms", "detail": "全站标题数 / 万帖"}]),
-        slide("node-evolution", "facts", "社区全景", "社区入口", "从提问到分享创造，社区入口也在迁移",
+        slide("node-evolution", "facts", "社区全景", "节点分布", "主要节点的发帖量与占比变化",
               "问与答和招聘的发帖份额下降，分享创造的份额上升。",
               annual_note + "年度份额以同期全站帖子数为分母。",
               panel_layout="comparison", panels=[
                   {"title": "累计发帖 Top 10", "chart": "node_totals", "detail": _window(periods)},
                   {"title": "年度份额变化", "chart": "node_evolution", "detail": "占同期全站帖子"},
               ]),
-        slide("favorites", "posts", "互动与节律", "收藏 Top 3", "收藏榜不只有学习，也有兴趣与资源",
+        slide("favorites", "posts", "互动反馈", "收藏 Top 3", "收藏榜前三名均为资源汇总帖",
               "成人向资源清单排在首位，随后是课程清单与技术创作者推荐。",
               full_note + "按帖子累计收藏数排序。",
               posts=_ranking_posts(favorites, "favorite_count", cases)),
-        slide("thanks", "posts", "互动与节律", "帖子感谢 Top 3", "调查、个人经历与创作，都能获得感谢",
-              "疫苗流向调查、陪玩与地陪体验、独立游戏开发，三个榜首案例跨越公共议题、生活经历和技术创作。",
+        slide("thanks", "posts", "互动反馈", "帖子感谢 Top 3", "帖子感谢榜前三名：调查、体验与创作",
+              "三篇帖子分别记录了疫苗流向调查、陪玩与地陪体验、独立游戏开发经历。",
               full_note + "按帖子累计感谢数排序。",
               posts=_ranking_posts(thanked, "thank_count", cases)),
-        slide("comment-thanks", "facts", "互动与节律", "评论感谢 Top 3", "一句反问、一次猜测、一份善意",
-              "将榜单中的评论和原帖放在一起读，可以看到每条回复回应的具体问题。",
+        slide("comment-thanks", "facts", "互动反馈", "评论感谢 Top 3", "获感谢最多的三条评论",
+              "按累计感谢数排序，列出评论原文、所属帖子和发布时间。",
               full_note + "按评论累计感谢数排序，排除感谢数异常的账号 usdc。",
               comments=_ranking_comments(source_db, engagement.get("top_comments", []), period_set)),
         slide("rhythm", "chart" if activity else "facts", "社区特征", "活跃时段", activity_title,
               activity_summary,
               analysis_note + "北京时间，按小时汇总。发帖和评论的占比分别以各自全天总数为分母。",
               **({"chart": "activity"} if activity else {})),
-        slide("cities", "facts", "城市与生活", "城市标题", "城市名字背后，既有生活，也有工作机会",
+        slide("cities", "facts", "城市与生活", "城市标题", "五座城市的标题提及量与招聘帖占比",
               city_summary,
               annual_note + "五个城市名按标题计数，每帖每词一次，推广节点除外。年度频率按每万篇同期帖子折算。",
               **({"panel_layout": "comparison", "panels": [
@@ -1027,35 +1045,36 @@ def build_presentation(
               ], "findings": city_findings} if city_order else {"definitions": [
                   {"title": "统计城市", "text": "、".join(city_names)},
               ]})),
-        slide("summary", "summary", "总结与探索", "回看社区", "规模、关注点与互动，构成三条不同的线索",
-              "从总体规模到具体讨论，再到原帖，数字逐步有了可以理解的背景。",
-              analysis_note + "制度前后比较使用等长完整月份；榜单按全历史完整月份、累计互动快照。",
+        slide("summary", "summary", "总结与探索", "回看社区", "社区参与、话题与互动概况",
+              "按近十年的话题占比、邀请码实施前后的成员变化及历年累计互动排名汇总。",
+              analysis_note + "邀请码实施前后各取等长月份；收藏与感谢榜按全部完整月份统计。",
               takeaways=[
-                  {"number": "01", "title": "Apple，一条长期稳定的讨论线", "value": apple_value,
+                  {"number": "01", "title": "Apple 生态帖子占比", "value": apple_value,
                    "text": apple_comparison + "Apple、Mac 和 iOS 的讨论贯穿两个时期。",
                    "href": f"?tab=content&from={analysis_periods[0]}&to={end}&view=topics", "link": "查看话题演变",
                    },
-                  {"number": "02", "title": "成员增长与讨论规模并不同步",
+                  {"number": "02", "title": "月均新增成员变化",
+                   "value": f"{community['member_change']:+.1f}%" if window_size and members_before else "未提供",
                    "text": f"邀请码公布前后，月均新增成员由 {members_before:,.0f} 变为 {members_after:,.0f}；同期帖子与评论变化分别为 {community['topics_after_change']:+.1f}%、{community['comments_after_change']:+.1f}%。",
                    "href": f"?tab=overview&from={analysis_periods[0]}&to={end}", "link": "查看社区规模",
                    },
-                  {"number": "03", "title": "收藏与感谢，各有值得留下的内容", "value": overlap_value,
-                   "text": f"两榜各前 20 帖，仅 {overlap} 帖重合。收藏榜包含成人向资源与学习清单，感谢榜包含调查与个人经历；不同反馈留下不同的社区记忆。"
-                           if complete_rankings else "从课程清单、生活指南到互助回应，原帖保留了具体语境；当前窗口不足两份完整 Top 20。",
+                  {"number": "03", "title": "收藏与感谢榜重合帖子", "value": overlap_value,
+                   "text": f"两份榜单各取前 20 帖。收藏榜中有 {interaction['favorite_programmer_count']} 帖来自程序员节点，感谢榜中有 {interaction['thanked_life_count']} 帖来自生活节点。"
+                           if complete_rankings else "按累计收藏数和感谢数分别取前 20 帖，统计同时上榜的帖子数。",
                    "href": f"?tab=engagement&from={periods[0]}&to={end}&postSort=favorite_count#engagement-posts",
                    "link": "比较收藏与感谢榜",
                    },
               ]),
-        slide("explore", "explore", "总结与探索", "继续探索", "下一条发现，从你关心的问题开始",
-              "比较趋势、选择月份，再读当时的帖子和评论；看板保留了继续追问的入口。",
+        slide("explore", "explore", "总结与探索", "继续探索", "专题数据与相关帖子",
+              "按标题关键词、节点和互动排名浏览相关帖子。",
               full_note + "搜索覆盖已收录的话题、标题关键词、节点和部分活跃成员。",
               takeaways=[
-                  {"number": "01", "title": "你关注的工具，何时开始被讨论？", "text": "选择话题或标题关键词，对比不同工具的变化，再查看高峰月份的相关帖子。",
-                   "href": "?tab=content&view=content-detail&term=Codex", "link": "从 Codex 开始"},
-                  {"number": "02", "title": "一座城市的讨论，后来发生了什么？", "text": "查看北京、上海等城市关键词，结合相关节点分辨招聘、生活与居住讨论。",
-                   "href": "?tab=content&view=content-detail&term=%E5%8C%97%E4%BA%AC", "link": "查看北京相关讨论"},
-                  {"number": "03", "title": "哪些内容值得收藏，哪些让人感谢？", "text": "在收藏与感谢榜之间切换，阅读原帖和评论，寻找你自己的答案。",
-                   "href": "?tab=engagement&postSort=favorite_count", "link": "继续浏览互动榜单"},
+                  {"number": "01", "title": "编程工具", "text": "比较不同工具的标题提及量及高峰月份的代表帖子。",
+                   "href": "?tab=content&view=content-detail&term=Codex", "link": "查看 Codex"},
+                  {"number": "02", "title": "城市与就业", "text": "对照北京、上海等城市的招聘与生活类帖子数量。",
+                   "href": "?tab=content&view=content-detail&term=%E5%8C%97%E4%BA%AC", "link": "查看北京"},
+                  {"number": "03", "title": "收藏与感谢榜单", "text": "比较两个榜单的热门帖子、所属节点和原帖评论。",
+                   "href": "?tab=engagement&postSort=favorite_count", "link": "查看互动榜单"},
               ]),
     ]
     order = ("cover", "scope", "overview", "node-evolution", "members", "rhythm", "topic-structure", "keyword-timeline",

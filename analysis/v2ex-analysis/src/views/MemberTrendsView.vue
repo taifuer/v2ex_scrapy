@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue"
+import MetricStrip from "../components/MetricStrip.vue"
 import MetricTile from "../components/MetricTile.vue"
 import PageHeader from "../components/PageHeader.vue"
 import RankedColumns from "../components/RankedColumns.vue"
@@ -34,13 +35,13 @@ onMounted(() => emit("ready"))
 <template>
   <section class="view-section">
     <PageHeader title="成员趋势" description="按月统计新注册成员，以及实际参与发帖和评论的去重用户数。" />
-    <div class="metric-grid five">
-      <MetricTile label="新增成员" :value="formatNumber(summary.newMembers)" note="所选时间范围内注册" />
-      <MetricTile label="月均发帖用户" :value="formatNumber(summary.averageAuthors)" note="按用户名去重" />
-      <MetricTile label="月均评论用户" :value="formatNumber(summary.averageCommenters)" note="按用户名去重" />
+    <MetricStrip class="five">
+      <MetricTile label="月均发帖用户" :value="formatNumber(summary.averageAuthors)" note="按月去重" />
+      <MetricTile label="月均评论用户" :value="formatNumber(summary.averageCommenters)" note="按月去重" />
       <MetricTile label="发帖用户峰值" :value="formatNumber(summary.peakAuthors[2])" :note="summary.peakAuthors[0] || '-'" />
       <MetricTile label="评论用户峰值" :value="formatNumber(summary.peakCommenters[3])" :note="summary.peakCommenters[0] || '-'" />
-    </div>
+      <MetricTile label="新增成员" :value="formatNumber(summary.newMembers)" note="所选时间范围内注册" />
+    </MetricStrip>
     <ViewSectionNav :items="[
       { id: 'member-evolution-panel', label: '成员演变' },
       { id: 'member-growth-panel', label: '增长参与' },
@@ -48,7 +49,7 @@ onMounted(() => emit("ready"))
     ]" />
     <article id="member-evolution-panel" class="analysis-block full member-evolution-block section-anchor">
       <header class="block-header-with-control">
-        <div><h2>成员演变</h2><p>展示每月或每年发帖、评论最多的 Top 10 成员；当前年度只统计完整月份。拖动底部时间条可浏览历史，悬停可追踪同一成员，点击可查看详情。</p></div>
+        <div><h2>成员演变</h2><p>按所选月份统计各期发帖或评论最多的 10 位成员。</p></div>
         <div class="member-evolution-controls">
           <div class="segmented compact-segmented" aria-label="成员排名指标">
             <button :class="{ active: evolutionMetric === 'topics' }" @click="emit('update:evolutionMetric', 'topics')">发帖</button>

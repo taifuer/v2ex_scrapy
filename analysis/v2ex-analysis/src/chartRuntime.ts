@@ -58,3 +58,9 @@ export function chartFor(element: HTMLElement) {
 }
 
 export type DashboardChart = ReturnType<typeof initChart>
+
+export function linkOverview(left: DashboardChart, right: DashboardChart) {
+  if (left.group && left.group === right.group) return
+  left.group = right.group = "overview-metrics"
+  echarts.connect("overview-metrics")
+}

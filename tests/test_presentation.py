@@ -54,7 +54,7 @@ class PresentationTest(unittest.TestCase):
                          "end_period": "2026-09", "incomplete_periods": ["2026-09"],
                          "participant_count": 500, "analysis_coverage": {"topics": 500, "nodes": 443}},
             "periods": [{"period": period, "topic_count": 1000, "comment_count": 2000,
-                         "member_count": 100} for period in periods],
+                         "member_count": 100, "reply_count": 1500, "zero_reply_count": 100} for period in periods],
             "activity": [[period, weekday, hour, posts, comments]
                          for period in periods
                          for weekday, hour, posts, comments in ((0, 10, 30, 60), (6, 22, 70, 40))],
@@ -511,7 +511,7 @@ class PresentationTest(unittest.TestCase):
         self.assertIn("每万帖 20.0→40.0", text)
         self.assertIn("项目发布、推荐与求助", text)
         self.overview["periods"] = [row for row in self.overview["periods"] if row["period"] != "2025-03"]
-        self.assertNotIn("同月比较", self.build()["slides"][SLIDE_IDS.index("creation")]["summary"])
+        self.assertNotIn("同期对比", self.build()["slides"][SLIDE_IDS.index("creation")]["summary"])
 
     def test_missing_city_keywords_do_not_produce_zero_rankings(self):
         names = {"北京", "上海", "深圳", "杭州", "广州"}
@@ -801,7 +801,7 @@ class PresentationTest(unittest.TestCase):
         slide = self.build()["slides"][SLIDE_IDS.index("summary")]
         self.assertNotIn("metrics", slide)
         self.assertNotIn("chips", slide)
-        self.assertEqual(slide["title"], "规模、关注点与互动，构成三条不同的线索")
+        self.assertEqual(slide["title"], "社区参与、话题与互动概况")
         items = slide["takeaways"]
         self.assertEqual([item["number"] for item in items], ["01", "02", "03"])
         self.assertEqual([items[0]["value"], items[2]["value"]], ["3.00%", "未提供"])
@@ -938,6 +938,16 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(path, self.public_dir / "dynamic-observations.json")
         self.assertEqual([slide["id"] for slide in output["presentation"]["slides"]], SLIDE_IDS)
         self.assertEqual(len(output["observations"]), 10)
+        items = {item["id"]: item for item in output["observations"]}
+        for item in [*items.values(), *output["presentation"]["slides"]]:
+            for field in ("title", "summary", "interpretation"):
+                self.assertNotIn("？", item.get(field, ""))
+            for point in item.get("definitions", []) + item.get("takeaways", []):
+                self.assertNotIn("？", point["title"] + point["text"])
+        self.assertEqual([stat["value"] for stat in items["decade-shift"]["stats"]],
+                         ["1.5 条", "1.5 条", "+0.00"])
+        self.assertIn("10.00%", items["decade-shift"]["summary"])
+        self.assertIn("9:00 至 18:00", items["workday-community"]["summary"])
         self.assertEqual(output["presentation"]["slides"][SLIDE_IDS.index("scope")]["panels"][0]["chart"], "favorite_scale")
         manifest.assert_not_called()
 

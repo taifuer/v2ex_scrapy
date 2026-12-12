@@ -22,6 +22,7 @@ from analysis.content_hotspots import (
 )
 from analysis.content_hotspot_audit import review_reasons
 from analysis.builders.stage_hotspots import build_stage_hotspots
+from analysis.builders.members import member_range_rankings
 
 from analysis.build_analytics import (
     build_scale_distribution,
@@ -67,6 +68,15 @@ from analysis.build_analytics import (
 
 
 class AnalysisBuildTest(unittest.TestCase):
+    def test_partial_year_ranks_include_members_outside_monthly_leaders(self):
+        windows = member_range_rankings({
+            "2026-01": Counter(first=10, steady=9),
+            "2026-02": Counter(second=12, steady=8),
+            "2026-03": Counter(last=100),
+        }, 1)
+        self.assertEqual(windows["2026-01:2026-02"], [[("steady", 17)], 39, 39, 39, 39])
+        self.assertEqual(windows["2026-02:2026-03"][0], [("last", 100)])
+
     def test_annual_comparison_uses_identical_months_and_distinct_users(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

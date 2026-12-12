@@ -3,8 +3,19 @@ import json
 from pathlib import Path
 
 
-EVOLUTION_FORMAT_VERSION = 1
+EVOLUTION_FORMAT_VERSION = 2
 RANKING_LIMIT = 30
+
+
+def topic_evolution_payload(payload: dict) -> dict:
+    # Each year shard stores a tag once, followed by sparse (month, posts, replies) triples.
+    series = {}
+    for period, tag, posts, replies, *_ in payload.get("rows", []):
+        series.setdefault(tag, []).extend((int(period[5:]), posts, replies))
+    return {
+        "by_tag": series,
+        "stage_hotspots": payload.get("stage_hotspots", {"month": [], "year": []}),
+    }
 
 
 def content_evolution_payload(payload: dict, terms: dict) -> dict:
@@ -55,10 +66,7 @@ def export_evolution_shards(public_dir: Path, write_json) -> None:
                 evolution = content_evolution_payload(payload, index.get("terms", {}))
                 groups = {key: payload.get(key, []) for key in ("group_rows", "group_term_rows")}
             else:
-                evolution = {
-                    "rows": [row[:4] for row in payload.get("rows", [])],
-                    "stage_hotspots": payload.get("stage_hotspots", {"month": [], "year": []}),
-                }
+                evolution = topic_evolution_payload(payload)
                 groups = {"group_topic_rows": payload.get("group_topic_rows", [])}
             write_json(outputs[0], evolution)
             write_json(outputs[1], groups)

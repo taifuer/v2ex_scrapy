@@ -161,7 +161,7 @@ test("explains city rankings and only shows recruitment context with matching co
   await expect(page.locator(".deck-stage")).toHaveAttribute("data-slide", "keyword-timeline")
   await checkRecruitmentContext("keyword-timeline", ["来自招聘节点", "%"])
   await page.goto(`${entry}&slide=creation`)
-  await expect(page.locator(".deck-heading")).toContainText("同月比较")
+  await expect(page.locator(".deck-heading")).toContainText("同期对比")
   await expect(page.locator(".deck-heading")).toContainText("每万帖")
 })
 

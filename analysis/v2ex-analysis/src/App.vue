@@ -19,9 +19,12 @@ import MemberTrendsView from "./views/MemberTrendsView.vue"
 import NodeOverviewView from "./views/NodeOverviewView.vue"
 import TopicEvolutionView from "./views/TopicEvolutionView.vue"
 import { clearJsonCache, getJson } from "./services/dataClient"
+import { activityGrid, weekdays } from "./utils/activity"
 import { aggregateItemDisplayMinimum } from "./utils/aggregateGroups"
 import { renderDetailTrend, type TrendMetric } from "./utils/detailTrend"
 import { paginationItems } from "./utils/pagination"
+import { hasComparison, momentumRankings, periodDelta, previousWindow, shiftMonth, yearWindows } from "./utils/periodAnalysis"
+import { memberYearData, type MemberWindows } from "./utils/memberWindows"
 import { createChartRegistry } from "./utils/chartRegistry"
 import { chartTooltip, escapeHtml } from "./utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "./utils/representativeComments"
@@ -38,7 +41,7 @@ import {
   safeTagParam,
 } from "./utils/dashboardUrl"
 import type { DashboardChart } from "./chartRuntime"
-import { categoricalColors, chartTheme, comparisonColors, heatmapColors } from "./chartTheme"
+import { categoricalColors, chartTheme, comparisonColors, heatmapColors, heatmapText, overviewLaneColors } from "./chartTheme"
 import type {
   CommunityView, ContentView, Grain, InteractionRanking, MemberConcentrationLimit, MemberConcentrationRow,
   MemberDirectionActivity, MemberDirectionDimension, MemberEvolutionMetric, OverviewView,
@@ -65,9 +68,20 @@ const tabs: { id: TabId; label: string }[] = [
   { id: "community", label: "成员" },
   { id: "engagement", label: "互动" },
   { id: "observations", label: "观察" },
+  { id: "about", label: "关于" },
 ]
 
-const activeTab = ref<TabId>("overview")
+function routeSections(params: URLSearchParams) {
+  const tab = params.get("tab")
+  const overview = params.get("overview")
+  return {
+    tab: tabs.find(item => item.id === tab)?.id ?? "overview",
+    overview: overview === "distribution" || overview === "month" || overview === "year" ? overview : "trend",
+  } as const
+}
+
+const initialSections = routeSections(new URLSearchParams(window.location.search))
+const activeTab = ref<TabId>(initialSections.tab)
 const loading = ref(true)
 const tabLoading = ref(false)
 const overview = shallowRef<any>({ periods: [], activity: [], metadata: {} })
@@ -111,7 +125,7 @@ const engagement = shallowRef<any>({ rows: [], top_posts: {}, top_comments: [] }
 const observations = shallowRef<any>({ metadata: {}, headline: { metrics: [] }, observations: [] })
 const loadedData = new Set<string>()
 const contentView = ref<ContentView>("topics")
-const overviewView = ref<OverviewView>("trend")
+const overviewView = ref<OverviewView>(initialSections.overview)
 const aboutView = ref<"about" | "catalog">("about")
 const observationView = ref<"insights" | "presentation">("insights")
 const presentationSlide = ref("")
@@ -320,7 +334,35 @@ type OverviewLaneDefinition = {
   unit: string
 }
 
-const overviewLaneColors = ["#0f766e", "#2563eb", "#d94841"] as const
+function chartEvents(periods: string[], width: number, show = true) {
+  const labels = new Map<string, string>()
+  if (show) {
+    for (const event of communityEvents.value) {
+      const period = periods[0]?.length === 4 ? event.period.slice(0, 4) : event.period
+      if (inRange(event.period) && periods.includes(period)) labels.set(period, event.short_label)
+    }
+  }
+  // Leave the axis titles unobstructed. The tooltip retains every event.
+  let right = 32
+  const data = periods.flatMap((period, i) => {
+    const name = labels.get(period)
+    if (!name) return []
+    const x = periods.length === 1 ? width / 2 : width * i / (periods.length - 1)
+    const halfWidth = name.length * 5 + 4
+    const visible = x - halfWidth >= right && x + halfWidth <= width - 28
+    if (visible) right = x + halfWidth + 4
+    return [{ name, xAxis: period, label: { show: visible } }]
+  })
+  return {
+    title: (period: string) => labels.has(period) ? period + " · " + labels.get(period) : period,
+    lines: (withLabels = true) => !data.length ? undefined : {
+      silent: true, symbol: ["none", "none"],
+      lineStyle: { color: chartTheme.pointer, type: "dashed", width: 1 },
+      label: { color: chartTheme.axis, fontSize: 11, formatter: "{b}", position: "end" },
+      data: withLabels ? data : data.map(({ xAxis }) => ({ xAxis, label: { show: false } })),
+    },
+  }
+}
 
 function renderLineChart(
   id: string,
@@ -336,11 +378,7 @@ function renderLineChart(
     : null
   const chartSides = responsiveChartSides(element, yAxes.length > 1)
   chart.resize()
-  const annual = periods[0]?.length === 4
-  const eventMarkers = communityEvents.value
-    .map((event: any) => ({ ...event, axisPeriod: annual ? event.period.slice(0, 4) : event.period }))
-    .filter((event: any, index: number, values: any[]) => periods.includes(event.axisPeriod)
-      && values.findIndex((candidate) => candidate.axisPeriod === event.axisPeriod && candidate.title === event.title) === index)
+  const events = chartEvents(periods, element.clientWidth - chartSides.left - chartSides.right)
   chart.setOption({
     aria: { enabled: true },
     animation: false,
@@ -358,7 +396,7 @@ function renderLineChart(
           const detail = secondary === undefined ? "" : `${Number(secondary).toFixed(2)}${definition?.secondarySuffix || ""}`
           return { marker: item.marker, name: item.seriesName, value, detail }
         })
-        return chartTooltip(items[0]?.axisValueLabel, rows)
+        return chartTooltip(events.title(items[0]?.axisValueLabel), rows)
       },
     },
     legend: legendLayout?.option || { show: false },
@@ -402,13 +440,7 @@ function renderLineChart(
         itemStyle: { color: definition.color, opacity: secondary ? 0.78 : 1 },
         areaStyle: definition.areaColor ? { color: definition.areaColor } : undefined,
         emphasis: { focus: "series", lineStyle: { width: secondary ? 2.8 : 4, opacity: 1 } },
-        markLine: index === 0 && eventMarkers.length ? {
-          silent: true,
-          symbol: ["none", "none"],
-          lineStyle: { color: chartTheme.pointer, type: "dashed", width: 1 },
-          label: { color: chartTheme.axis, fontSize: 11, formatter: "{b}", position: "insideEndTop" },
-          data: eventMarkers.map((event: any) => ({ name: event.short_label, xAxis: event.axisPeriod })),
-        } : undefined,
+        markLine: index === 0 ? events.lines() : undefined,
       }
     }),
   } as any, true)
@@ -425,13 +457,7 @@ function renderOverviewMetricGroup(
   const element = chart.getDom()
   chart.resize()
 
-  const annual = periods[0]?.length === 4
-  const eventMarkers = showEvents
-    ? communityEvents.value
-      .map((event: any) => ({ ...event, axisPeriod: annual ? event.period.slice(0, 4) : event.period }))
-      .filter((event: any, index: number, values: any[]) => periods.includes(event.axisPeriod)
-        && values.findIndex((candidate) => candidate.axisPeriod === event.axisPeriod && candidate.title === event.title) === index)
-    : []
+  const events = chartEvents(periods, element.clientWidth - 58 - 16, showEvents)
   const chartHeight = Math.max(360, element.clientHeight)
   const top = 26
   const bottom = 44
@@ -466,7 +492,7 @@ function renderOverviewMetricGroup(
           + `${escapeHtml(definition.name)}</span>`
           + `<strong>${formatNumber(definition.data[dataIndex])} ${escapeHtml(definition.unit)}</strong></span>`
         )).join("")
-        return `<div><strong>${escapeHtml(periods[dataIndex] || "")}</strong><div style="display:grid;gap:6px;margin-top:8px">${rows}</div></div>`
+        return `<div><strong>${escapeHtml(events.title(periods[dataIndex] || ""))}</strong><div style="display:grid;gap:6px;margin-top:8px">${rows}</div></div>`
       },
     },
     grid: grids,
@@ -509,19 +535,7 @@ function renderOverviewMetricGroup(
       lineStyle: { color: definition.color, width: 2.2 },
       itemStyle: { color: definition.color },
       emphasis: { focus: "series", lineStyle: { width: 3.5 } },
-      markLine: eventMarkers.length ? {
-        silent: true,
-        symbol: ["none", "none"],
-        lineStyle: { color: chartTheme.pointer, type: "dashed", width: 1 },
-        label: {
-          show: index === 0,
-          color: chartTheme.axis,
-          fontSize: 11,
-          formatter: "{b}",
-          position: "insideEndTop",
-        },
-        data: eventMarkers.map((event: any) => ({ name: event.short_label, xAxis: event.axisPeriod })),
-      } : undefined,
+      markLine: events.lines(index === 0),
     })),
   } as any, true)
 }
@@ -530,14 +544,6 @@ function inRange(period: string) {
   return period >= fromPeriod.value && period <= toPeriod.value
 }
 
-function shiftMonth(period: string, offset: number) {
-  if (!period) return ""
-  const [year, month] = period.split("-").map(Number)
-  const monthIndex = year * 12 + month - 1 + offset
-  const shiftedYear = Math.floor(monthIndex / 12)
-  const shiftedMonth = monthIndex - shiftedYear * 12 + 1
-  return `${shiftedYear}-${String(shiftedMonth).padStart(2, "0")}`
-}
 
 function bucketFor(period: string) {
   return grain.value === "year" ? period.slice(0, 4) : period
@@ -656,9 +662,8 @@ function applyUrlState() {
   const params = new URLSearchParams(window.location.search)
   const defaultRange = quickRanges.find((preset) => preset.id === "5y")
   if (defaultRange) applyQuickRange(defaultRange)
-  activeTab.value = ["overview", "content", "community", "engagement", "observations", "about"].includes(params.get("tab") || "")
-    ? params.get("tab") as TabId
-    : "overview"
+  const sections = routeSections(params)
+  activeTab.value = sections.tab
   aboutView.value = activeTab.value === "about" && params.get("about") === "catalog" ? "catalog" : "about"
   observationView.value = activeTab.value === "observations" && params.get("observation") === "presentation"
     ? "presentation"
@@ -682,9 +687,7 @@ function applyUrlState() {
       ? requestedContentView as ContentView
       : "topics"
   }
-  overviewView.value = ["distribution", "month", "year"].includes(params.get("overview") || "")
-    ? params.get("overview") as OverviewView
-    : "trend"
+  overviewView.value = sections.overview
   grain.value = params.get("grain") === "year" ? "year" : "month"
   trendMetric.value = isDetailTrend.value && params.get("trendMetric") === "share" ? "share" : "count"
   topLimit.value = integerParam(params, "topicTop", [10, 20, 30]) || 20
@@ -862,18 +865,17 @@ async function scrollToUrlAnchor() {
   const anchor = window.location.hash.slice(1)
   if (!anchor) return
   await nextTick()
-  document.getElementById(anchor)?.scrollIntoView({ block: "start" })
+  const target = document.getElementById(anchor)
+  // The async overview may mount after the initial URL has been restored.
+  if (!target && anchor === "activity-panel" && activeTab.value === "overview" && overviewView.value === "trend") return
+  target?.scrollIntoView({ block: "start" })
   window.history.replaceState({}, "", `${window.location.pathname}${window.location.search}`)
 }
 
-const previousRawPeriods = computed<PeriodMetric[]>(() => {
-  const rows: PeriodMetric[] = overview.value.periods
-  const fromIndex = rows.findIndex((item) => item.period === fromPeriod.value)
-  const toIndex = rows.findIndex((item) => item.period === toPeriod.value)
-  if (fromIndex < 0 || toIndex < fromIndex) return []
-  const length = toIndex - fromIndex + 1
-  return rows.slice(Math.max(0, fromIndex - length), fromIndex)
-})
+const previousRawPeriods = computed(() => selectedRangeIncludesIncomplete.value
+  ? [] : previousWindow<PeriodMetric>(overview.value.periods, selectedRawPeriods.value))
+const selectedYears = computed(() => yearWindows(periodOptions.value, fromPeriod.value, toPeriod.value))
+const fullYears = computed(() => selectedYears.value.filter(w => !w.partial).map(w => w.year))
 
 function summarize(rows: PeriodMetric[]) {
   const summary = rows.reduce(
@@ -892,7 +894,7 @@ function summarize(rows: PeriodMetric[]) {
   )
   return {
     ...summary,
-    commentsPerTopic: summary.topics ? summary.comments / summary.topics : 0,
+    commentsPerTopic: summary.topics ? summary.replies / summary.topics : 0,
     zeroReplyRate: summary.topics ? (summary.zeroReplies / summary.topics) * 100 : 0,
   }
 }
@@ -902,22 +904,10 @@ const previousSummary = computed(() => summarize(previousRawPeriods.value))
 const defaultScopeSummary = computed(() => summarize(
   overview.value.periods.filter((item: PeriodMetric) => item.period <= overview.value.metadata.default_end_period),
 ))
-const headerParticipantCount = computed(() => (
-  overview.value.metadata.participant_count ?? defaultScopeSummary.value.members
-))
-const headerDataScope = computed(() => overview.value.metadata.start_period
-  ? `${overview.value.metadata.start_period} 至 ${overview.value.metadata.default_end_period} · ${formatCompactNumber(headerParticipantCount.value)}用户 · ${formatCompactNumber(defaultScopeSummary.value.topics)}帖子 · ${formatCompactNumber(defaultScopeSummary.value.comments)}评论`
-  : "正在读取数据范围")
-const compactHeaderDataScope = computed(() => overview.value.metadata.start_period
-  ? `${overview.value.metadata.start_period} 至 ${overview.value.metadata.default_end_period} · ${formatCompactNumber(headerParticipantCount.value)}用户 · ${formatCompactNumber(defaultScopeSummary.value.topics)}帖子`
-  : "正在读取数据范围")
-const narrowHeaderDataScope = computed(() => overview.value.metadata.start_period
-  ? `${overview.value.metadata.start_period} 至 ${overview.value.metadata.default_end_period} · ${formatCompactNumber(headerParticipantCount.value)}用户`
-  : "正在读取数据范围")
 const aboutSummary = computed(() => ({
   startPeriod: overview.value.metadata.start_period || "",
   endPeriod: overview.value.metadata.default_end_period || "",
-  participants: headerParticipantCount.value,
+  participants: overview.value.metadata.participant_count ?? defaultScopeSummary.value.members,
   topics: defaultScopeSummary.value.topics,
   comments: defaultScopeSummary.value.comments,
   coverage: {
@@ -939,13 +929,10 @@ const filterSummary = computed(() => (
 
 function selectTab(id: string) {
   activeTab.value = id as TabId
-}
-
-async function openAbout() {
-  activeTab.value = "about"
-  aboutView.value = "about"
-  await nextTick()
-  window.scrollTo({ top: 0 })
+  if (id === "about") {
+    aboutView.value = "about"
+    window.scrollTo({ top: 0 })
+  }
 }
 
 async function openCatalog() {
@@ -982,9 +969,6 @@ function selectObservationView(id: string) {
   observationView.value = id === "presentation" ? "presentation" : "insights"
 }
 
-function periodDelta(current: number, previous: number | undefined) {
-  return previous ? ((current - previous) / previous) * 100 : null
-}
 
 function monthlyMetric(current: number, previous?: number, yearAgo?: number) {
   return {
@@ -1009,7 +993,7 @@ const monthlyData = computed(() => {
     comparablePrevious ? Number(comparablePrevious[key] || 0) : undefined,
     comparableYearAgo ? Number(comparableYearAgo[key] || 0) : undefined,
   )
-  const ratioMetric = (row: PeriodMetric | undefined) => row?.topic_count ? row.comment_count / row.topic_count : 0
+  const ratioMetric = (row: PeriodMetric | undefined) => row?.topic_count ? row.reply_count / row.topic_count : 0
   const ranking = monthlyRankings.value[selectedPeriod.value] || { posts: [], post_rankings: {}, comments: [] }
   const summary = ranking.summary || { tags: [], content: [], nodes: [], activity: {} }
   const activityMetric = (values: Array<number | null> | undefined) => monthlyMetric(
@@ -1112,10 +1096,7 @@ async function ensureMonthlyData() {
   const context = loadContext()
   monthlyDataLoading.value = true
   try {
-    const yearAgoPeriod = `${Number(selectedPeriod.value.slice(0, 4)) - 1}-${selectedPeriod.value.slice(5)}`
-    const periods = [selectedPeriod.value]
-    if (!incompletePeriods.value.includes(selectedPeriod.value) && monthlyPeriodOptions.value.includes(yearAgoPeriod)) periods.push(yearAgoPeriod)
-    await Promise.all(periods.map(ensureMonthlyRankingData))
+    await ensureMonthlyRankingData(selectedPeriod.value)
   } catch (error) {
     if (id === monthRequest) reportLoadError(error, context)
   } finally {
@@ -1129,25 +1110,13 @@ async function ensureAnnualData() {
   annualDataLoading.value = true
   try {
     const year = selectedYear.value
-    const previousYear = String(Number(year) - 1)
+    if (loadedAnnualRankingYears.has(year)) return
     if (!annualRankingIndex) annualRankingIndex = await getJson("dynamic-annual-rankings-index.json")
-    const selectedYearMonthCount = completeMonthlyPeriodOptions.value.filter(period => period.startsWith(`${year}-`)).length
-    const years = [year]
-    if (selectedYearMonthCount === 12 && annualPeriodOptions.value.includes(previousYear)) years.push(previousYear)
-    const missingYears = years.filter(candidate => !loadedAnnualRankingYears.has(candidate))
-    const payloads = await Promise.all(missingYears.map(async candidate => {
-      const shard = annualRankingIndex.years?.[candidate]
-      if (!shard) throw new Error(`${candidate} 年度数据暂不可用，请重试。`)
-      const payload = await getJson(shard)
-      return { year: candidate, ranking: payload.ranking }
-    }))
-    const nextRankings = { ...annualRankings.value }
-    for (const payload of payloads) {
-      if (!payload) continue
-      nextRankings[payload.year] = payload.ranking
-      loadedAnnualRankingYears.add(payload.year)
-    }
-    annualRankings.value = nextRankings
+    const shard = annualRankingIndex.years?.[year]
+    if (!shard) throw new Error(`${year} 年度数据暂不可用，请重试。`)
+    const payload = await getJson(shard)
+    annualRankings.value = { ...annualRankings.value, [year]: payload.ranking }
+    loadedAnnualRankingYears.add(year)
   } catch (error) {
     if (id === yearRequest) reportLoadError(error, context)
   } finally {
@@ -1245,22 +1214,33 @@ const displayedTopComments = computed(() => engagement.value.top_comments.slice(
 const postPaginationItems = computed(() => paginationItems(postRankingPage.value, postPageCount.value))
 const commentPaginationItems = computed(() => paginationItems(commentRankingPage.value, commentPageCount.value))
 
-const memberEvolutionRows = computed(() => community.value.rank_rows.filter((row: any[]) => {
-  if (row[0] !== grain.value || row[2] !== memberEvolutionMetric.value || row[3] > 10) return false
-  if (grain.value === "month") return inRange(row[1])
-  return row[1] >= fromPeriod.value.slice(0, 4) && row[1] <= toPeriod.value.slice(0, 4)
-}))
+const memberWindows = shallowRef<Record<string, MemberWindows>>({})
+async function ensureMemberWindows() {
+  if (grain.value !== "year") return
+  await Promise.all(selectedYears.value.map(async ({ year, start, end, partial }) => {
+    if (!partial || start === end || memberWindows.value[year]) return
+    const path = community.value.range_shards?.[year]
+    if (!path) return
+    const payload = await getJson<MemberWindows>(path)
+    memberWindows.value = { ...memberWindows.value, [year]: payload }
+  }))
+}
+
+const annualMembers = computed(() => memberYearData(
+  community.value, selectedYears.value, memberWindows.value, memberEvolutionMetric.value,
+))
+const memberEvolutionRows = computed(() => grain.value === "year" ? annualMembers.value.ranks
+  : community.value.rank_rows.filter((row: any[]) => (
+    row[0] === "month" && row[2] === memberEvolutionMetric.value && row[3] <= 10 && inRange(row[1])
+  )))
 const memberEvolutionPeriods = computed(() => [...new Set<string>(
   memberEvolutionRows.value.map((row: any[]) => row[1] as string),
 )].sort())
 const memberEvolutionChartStyle = computed(() => evolutionHeatmapChartStyle(10))
-const memberConcentrationRows = computed<MemberConcentrationRow[]>(() => (
-  (community.value.concentration_rows || []) as MemberConcentrationRow[]
-).filter((row) => {
-  if (row[0] !== grain.value) return false
-  if (grain.value === "month") return inRange(row[1])
-  return row[1] >= fromPeriod.value.slice(0, 4) && row[1] <= toPeriod.value.slice(0, 4)
-}).sort((left, right) => left[1].localeCompare(right[1])))
+const memberConcentrationRows = computed<MemberConcentrationRow[]>(() => grain.value === "year"
+  ? annualMembers.value.shares
+  : (community.value.concentration_rows as MemberConcentrationRow[])
+    .filter(row => row[0] === "month" && inRange(row[1])))
 
 const memberProfileRowsInRange = computed<any[][]>(() => {
   if (!selectedMemberProfile.value) return []
@@ -1281,9 +1261,7 @@ const memberProfileSummary = computed(() => {
     activePeriods: rows.filter((row: any[]) => row[1] > 0 || row[2] > 0).length,
   }
 })
-const memberDirectionYears = computed(() => annualPeriodOptions.value.filter((year) => (
-  year >= fromPeriod.value.slice(0, 4) && year <= toPeriod.value.slice(0, 4)
-)))
+const memberDirectionYears = fullYears
 const memberDirectionRows = computed<any[][]>(() => (
   selectedMemberProfile.value?.direction_years || []
 ).filter((row: any[]) => (
@@ -1352,33 +1330,19 @@ const lifecycleSummary = computed(() => {
   const eligibleTopics = sumRows(firstRows, 2)
   const within1h = (firstCounts.get("10m") || 0) + (firstCounts.get("1h") || 0)
   const within24h = within1h + (firstCounts.get("6h") || 0) + (firstCounts.get("24h") || 0)
-  const ageRows = lifecycle.value.comment_age_rows.filter((row: any[]) => lifecycleInRange(row[0], "first"))
-  const first7dComments = sumRows(ageRows, 2)
-  const firstHourComments = ageRows
-    .filter((row: any[]) => row[1] === "10m" || row[1] === "1h")
-    .reduce((sum: number, row: any[]) => sum + row[2], 0)
-  const tailRows = lifecycle.value.long_tail_rows.filter((row: any[]) => lifecycleInRange(row[0], "tail"))
-  const comments30d = sumRows(tailRows, 1)
-  const after7d = sumRows(tailRows, 3)
   const structureRows = lifecycle.value.discussion_structure_rows.filter(
     (row: any[]) => lifecycleInRange(row[0], "first"),
   )
   const repliedTopics = sumRows(structureRows, 1)
-  const structureComments = sumRows(structureRows, 2)
   const commenters = sumRows(structureRows, 3)
   const authorParticipated = sumRows(structureRows, 4)
-  const mentionComments = sumRows(structureRows, 5)
   return {
     eligibleTopics,
-    responseRate: eligibleTopics ? ((eligibleTopics - (firstCounts.get("none") || 0)) / eligibleTopics) * 100 : 0,
-    within1hRate: eligibleTopics ? (within1h / eligibleTopics) * 100 : 0,
-    within24hRate: eligibleTopics ? (within24h / eligibleTopics) * 100 : 0,
-    firstHourShare: first7dComments ? (firstHourComments / first7dComments) * 100 : 0,
-    after7dShare: comments30d ? (after7d / comments30d) * 100 : 0,
-    averageParticipants: repliedTopics ? commenters / repliedTopics : 0,
-    commentsPerParticipant: commenters ? structureComments / commenters : 0,
-    authorParticipationRate: repliedTopics ? authorParticipated / repliedTopics * 100 : 0,
-    mentionRate: structureComments ? mentionComments / structureComments * 100 : 0,
+    responseRate: eligibleTopics ? ((eligibleTopics - (firstCounts.get("none") || 0)) / eligibleTopics) * 100 : null,
+    within1hRate: eligibleTopics ? (within1h / eligibleTopics) * 100 : null,
+    within24hRate: eligibleTopics ? (within24h / eligibleTopics) * 100 : null,
+    averageParticipants: repliedTopics ? commenters / repliedTopics : null,
+    authorParticipationRate: repliedTopics ? authorParticipated / repliedTopics * 100 : null,
   }
 })
 
@@ -1389,9 +1353,6 @@ function lifecycleInRange(period: string, window: "first" | "tail") {
   return inRange(period) && (!cutoff || period <= cutoff)
 }
 
-function change(current: number, previous: number) {
-  return previous ? ((current - previous) / previous) * 100 : 0
-}
 
 function periodsByBucket() {
   const result = new Map<string, number>()
@@ -1475,42 +1436,9 @@ function heatmapDataZoom(periods: string[], element: HTMLElement, visibleLimit?:
   ]
 }
 
-function tagTotalsFor(periods: PeriodMetric[]) {
-  if (!periods.length) return { counts: new Map<string, number>(), total: 0 }
-  const start = periods[0].period
-  const end = periods[periods.length - 1].period
-  const counts = new Map<string, number>()
-  for (const row of topics.value.rows) {
-    if (row[0] < start || row[0] > end) continue
-    counts.set(row[1], (counts.get(row[1]) || 0) + row[2])
-  }
-  return { counts, total: periods.reduce((sum, item) => sum + item.topic_count, 0) }
-}
-
-const momentum = computed(() => {
-  const allPeriods = overview.value.periods as PeriodMetric[]
-  const comparisonEndIndex = allPeriods.findIndex((item) => item.period === comparisonEndPeriod.value)
-  const currentPeriods = comparisonEndIndex < 0
-    ? []
-    : allPeriods.slice(Math.max(0, comparisonEndIndex - 11), comparisonEndIndex + 1)
-  const currentStart = allPeriods.findIndex((item) => item.period === currentPeriods[0]?.period)
-  const previousPeriods = currentStart < 0
-    ? []
-    : allPeriods.slice(Math.max(0, currentStart - 12), currentStart)
-  const current = tagTotalsFor(currentPeriods)
-  const previous = tagTotalsFor(previousPeriods)
-  const rows = topics.value.tags.map((item: any) => {
-    const currentCount = current.counts.get(item.tag) || 0
-    const previousCount = previous.counts.get(item.tag) || 0
-    const currentShare = current.total ? (currentCount / current.total) * 100 : 0
-    const previousShare = previous.total ? (previousCount / previous.total) * 100 : 0
-    return { tag: item.tag, count: currentCount, delta: currentShare - previousShare }
-  }).filter((item: any) => item.count >= 20)
-  return {
-    rising: [...rows].sort((a, b) => b.delta - a.delta).slice(0, 20),
-    falling: [...rows].sort((a, b) => a.delta - b.delta).slice(0, 20),
-  }
-})
+const momentum = computed(() => momentumRankings(
+  topics.value.rows, topicPeriodTotals.value, comparisonEndPeriod.value,
+))
 
 function tagStats(tag: string, sourceRows: any[] = topics.value.rows) {
   const rows = sourceRows.filter((row: any[]) => row[1] === tag && inRange(row[0]))
@@ -1594,13 +1522,13 @@ const topicEvolutionRankingColumns = computed(() => [
     })),
   },
   {
-    key: "rising", title: "上升话题", items: momentum.value.rising.map((item: any) => ({
-      key: item.tag, label: item.tag, value: `+${item.delta.toFixed(2)}pp`, action: `topic:${item.tag}`,
+    key: "rising", title: "上升话题", items: momentum.value.rising.map(item => ({
+      key: item.key, label: item.key, value: `+${item.delta.toFixed(2)}pp`, action: `topic:${item.key}`,
     })),
   },
   {
-    key: "falling", title: "下降话题", items: momentum.value.falling.map((item: any) => ({
-      key: item.tag, label: item.tag, value: `${item.delta.toFixed(2)}pp`, action: `topic:${item.tag}`,
+    key: "falling", title: "下降话题", items: momentum.value.falling.map(item => ({
+      key: item.key, label: item.key, value: `${item.delta.toFixed(2)}pp`, action: `topic:${item.key}`,
     })),
   },
 ])
@@ -1609,7 +1537,7 @@ const topicStagePeriods = computed(() => [...new Set(
 )])
 const topicStageHotspots = computed(() => stageHotspotsForRange(
   topics.value.stage_hotspots?.[grain.value],
-  topicStagePeriods.value,
+  grain.value === "year" ? fullYears.value : topicStagePeriods.value,
 ))
 const topicGroupCards = computed(() => {
   const groupCounts = new Map<string, number>()
@@ -1677,7 +1605,7 @@ const topicGroupCards = computed(() => {
       description: group.description || "",
       count,
       share: currentSummary.value.topics ? count / currentSummary.value.topics * 100 : 0,
-      shareDelta: currentTotal && previousTotal ? currentShare - previousShare : null,
+      shareDelta: hasComparison(topicPeriodTotals.value, comparisonEndPeriod.value) ? currentShare - previousShare : null,
       coverage: count ? (groupTopicMatchCounts.get(group.name) || 0) / count * 100 : 0,
       items: topicItems,
     }
@@ -1909,6 +1837,21 @@ async function ensureNodesData() {
   )
   missing.forEach((year) => loadedNodeRowYears.add(year))
   nodes.value = { ...nodes.value, rows }
+}
+
+const activityState = ref<"loading" | "ready" | "error">("loading")
+let activityRequest = 0
+async function loadOverviewActivity() {
+  const request = ++activityRequest
+  activityState.value = "loading"
+  try {
+    await ensureOverviewActivityData()
+    if (request !== activityRequest || activeTab.value !== "overview" || overviewView.value !== "trend") return
+    renderHeatmap()
+    activityState.value = "ready"
+  } catch {
+    if (request === activityRequest) activityState.value = "error"
+  }
 }
 
 async function ensureOverviewActivityData() {
@@ -2338,44 +2281,32 @@ function renderOverviewParticipation() {
 function renderPostResponseIntensity() {
   const periods = selectedMetrics.value.map((item) => item.period)
   renderLineChart("post-response-intensity", periods, [
-    { name: "评论/帖子", data: selectedMetrics.value.map((item) => item.topic_count ? item.comment_count / item.topic_count : 0), color: "#0f766e" },
+    { name: "平均回复", data: selectedMetrics.value.map((item) => item.topic_count ? item.reply_count / item.topic_count : 0), color: "#0f766e" },
     { name: "零回复率", data: selectedMetrics.value.map((item) => item.topic_count ? item.zero_reply_count / item.topic_count * 100 : 0), color: "#8c7a68", role: "secondary", yAxisIndex: 1, suffix: "%" },
-  ], [{ name: "评论/帖子" }, { name: "零回复率 (%)" }])
+  ], [{ name: "平均回复" }, { name: "零回复率 (%)" }])
 }
 
 function renderHeatmap() {
-  const metric = new Map<string, number>()
-  const valueIndex = overviewActivityMetric.value === "topics" ? 3 : 4
-  const metricLabel = overviewActivityMetric.value === "topics" ? "发帖" : "评论"
-  for (const row of overview.value.activity) {
-    if (!inRange(row[0])) continue
-    const key = `${row[1]}-${row[2]}`
-    metric.set(key, (metric.get(key) || 0) + row[valueIndex])
-  }
-  const days = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
   const chart = managedChart("activity-heatmap")
   if (!chart) return
   const chartElement = chart.getDom()
   chartElement.dataset.metric = overviewActivityMetric.value
   chartElement.setAttribute("role", "img")
-  chartElement.setAttribute("aria-label", `${metricLabel}活跃时段热力图`)
+  const { data, label, maxValue, tooltip } = activityGrid(
+    overview.value.activity || [], selectedRawPeriods.value.map(row => row.period),
+    overviewActivityMetric.value, selectedRangeIncludesIncomplete.value ? overview.value.metadata.topic_data_through : undefined,
+  )
+  chartElement.setAttribute("aria-label", `${label}活跃时段热力图`)
   const hours = Array.from({ length: 24 }, (_, hour) => `${hour}:00`)
-  const data: number[][] = []
-  let maxValue = 0
-  days.forEach((_, weekday) => hours.forEach((__, hour) => {
-    const value = metric.get(`${weekday}-${hour}`) || 0
-    data.push([hour, weekday, value])
-    maxValue = Math.max(maxValue, value)
-  }))
   chart.setOption({
     aria: { enabled: true },
     animation: false,
-    tooltip: { trigger: "item", confine: true, formatter: (params: any) => `${days[params.value[1]]} ${hours[params.value[0]]}<br>${metricLabel} ${formatNumber(params.value[2])}` },
-    grid: { top: 18, right: 24, bottom: 42, left: 58 },
+    tooltip: { trigger: "item", confine: true, formatter: tooltip },
+    grid: { top: 12, right: 12, bottom: 36, left: 38 },
     xAxis: { type: "category", data: hours, axisLabel: { color: chartTheme.axis, fontSize: 11 }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
-    yAxis: { type: "category", data: days, axisLabel: { color: chartTheme.axis, fontSize: 12 }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
-    visualMap: { show: false, min: 0, max: maxValue || 1, dimension: 2, inRange: { color: heatmapColors } },
-    series: [{ name: metricLabel, type: "heatmap", data, itemStyle: { borderColor: "#fff", borderWidth: 1 }, emphasis: { itemStyle: { borderColor: "#111827", borderWidth: 2 } } }],
+    yAxis: { type: "category", data: weekdays, inverse: true, axisLabel: { color: chartTheme.axis, fontSize: 12 }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
+    visualMap: { show: false, min: 0, max: maxValue, dimension: 2, inRange: { color: heatmapColors } },
+    series: [{ name: label, type: "heatmap", data, itemStyle: { borderColor: "#fff", borderWidth: 1 }, emphasis: { itemStyle: { borderColor: chartTheme.primary, borderWidth: 2 } } }],
   } as any, true)
 }
 
@@ -2413,7 +2344,7 @@ function renderTopicEvolution() {
   }
   const data = rawData.map((item) => ({
     value: item,
-    label: { color: item[2] > maxValue * 0.55 ? "#ffffff" : "#1d2939" },
+    label: { color: heatmapText(item[2], maxValue) },
   }))
   topicEvolutionChart.resize()
   topicEvolutionChart.setOption({
@@ -2477,7 +2408,7 @@ function renderTopicEvolution() {
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
       emphasis: {
-        itemStyle: { color: "#d94841", borderColor: "#ffffff", borderWidth: 1 },
+        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
         label: { color: "#ffffff", fontWeight: 700 },
       },
     }],
@@ -2768,12 +2699,9 @@ function renderSelectedNodeTrend() {
   }
   const periods = [...values.keys()].sort()
   const selectablePeriods = new Set(nodeDetailPeriodOptions.value)
-  const eventMarkers = communityEvents.value
-    .map((event: any) => ({ ...event, axisPeriod: grain.value === "year" ? event.period.slice(0, 4) : event.period }))
-    .filter((event: any, index: number, items: any[]) => periods.includes(event.axisPeriod)
-      && items.findIndex((candidate) => candidate.axisPeriod === event.axisPeriod && candidate.title === event.title) === index)
   const legendLayout = wrappedLegendLayout(element, ["帖子", "平均回复"])
   const chartSides = responsiveChartSides(element, true)
+  const events = chartEvents(periods, element.clientWidth - chartSides.left - chartSides.right)
   const countColor = chartTheme.primary
   const replyColor = chartTheme.secondary
   element.dataset.selectedPeriod = selectedNodeDetailPeriod.value
@@ -2789,7 +2717,7 @@ function renderSelectedNodeTrend() {
       formatter(params: any[]) {
         const period = String(params[0]?.axisValue || "")
         const value = values.get(period)
-        return `<div><strong>${escapeHtml(period)}</strong><div style="display:grid;gap:6px;margin-top:8px"><span style="display:flex;justify-content:space-between;gap:18px"><span>帖子</span><strong>${formatNumber(value?.count || 0)}</strong></span><span style="display:flex;justify-content:space-between;gap:18px"><span>平均回复</span><strong>${formatNumber(value?.count ? value.replies / value.count : 0, 2)}</strong></span></div></div>`
+        return `<div><strong>${escapeHtml(events.title(period))}</strong><div style="display:grid;gap:6px;margin-top:8px"><span style="display:flex;justify-content:space-between;gap:18px"><span>帖子</span><strong>${formatNumber(value?.count || 0)}</strong></span><span style="display:flex;justify-content:space-between;gap:18px"><span>平均回复</span><strong>${formatNumber(value?.count ? value.replies / value.count : 0, 2)}</strong></span></div></div>`
       },
     },
     legend: legendLayout.option,
@@ -2836,12 +2764,7 @@ function renderSelectedNodeTrend() {
         lineStyle: { color: countColor, width: 3 },
         itemStyle: { color: countColor },
         emphasis: { focus: "series", lineStyle: { width: 4 } },
-        markLine: eventMarkers.length ? {
-          silent: true, symbol: ["none", "none"],
-          lineStyle: { color: chartTheme.pointer, type: "dashed", width: 1 },
-          label: { color: chartTheme.axis, fontSize: 11, formatter: "{b}", position: "insideEndTop" },
-          data: eventMarkers.map((event: any) => ({ name: event.short_label, xAxis: event.axisPeriod })),
-        } : undefined,
+        markLine: events.lines(),
       },
       {
         name: "平均回复", type: "line", yAxisIndex: 1,
@@ -3001,7 +2924,7 @@ function renderMemberEvolution() {
   const maxValue = Math.max(1, ...rawData.map((item: any[]) => Number(item[2])))
   const data = rawData.map((item: any[]) => ({
     value: item,
-    label: { color: item[2] > maxValue * 0.55 ? "#ffffff" : "#1d2939" },
+    label: { color: heatmapText(item[2], maxValue) },
   }))
   const usernameIndices = new Map<string, number[]>()
   rawData.forEach((item: any[], index: number) => {
@@ -3063,7 +2986,7 @@ function renderMemberEvolution() {
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
       emphasis: {
-        itemStyle: { color: "#d94841", borderColor: "#ffffff", borderWidth: 1 },
+        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
         label: { color: "#ffffff", fontWeight: 700 },
       },
     }],
@@ -3119,7 +3042,7 @@ function renderMemberDirection() {
   }
   const data = rawData.map((item) => ({
     value: item,
-    label: { color: item[2] > maxShare * 0.55 ? "#ffffff" : "#1d2939" },
+    label: { color: heatmapText(item[2], maxShare) },
   }))
   const element = chart.getDom()
   element.setAttribute("role", "img")
@@ -3177,7 +3100,7 @@ function renderMemberDirection() {
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
       emphasis: {
-        itemStyle: { color: "#d94841", borderColor: "#ffffff", borderWidth: 1 },
+        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
         label: { color: "#ffffff", fontWeight: 700 },
       },
     }],
@@ -3382,7 +3305,13 @@ async function renderActiveTab() {
   if (activeTab.value === "overview" && overviewView.value === "trend") {
     renderOverviewTrend()
     renderOverviewParticipation()
-    renderHeatmap()
+    const left = managedChart("overview-trend")
+    const right = managedChart("overview-participation")
+    if (left && right) {
+      chartRuntime?.linkOverview(left, right)
+      void loadOverviewActivity()
+      if (window.location.hash === "#activity-panel") await scrollToUrlAnchor()
+    }
   }
   if (activeTab.value === "content" && contentView.value === "topics") {
     renderTopicEvolution()
@@ -3480,7 +3409,17 @@ async function ensureTopicRows() {
     ...topics.value,
     rows: [
       ...topics.value.rows,
-      ...payloads.flatMap((payload) => payload.rows || []),
+      ...fresh.flatMap(({ year, payload }) => {
+        if (!payload.by_tag) return payload.rows || []
+        const rows = []
+        for (const [tag, series] of Object.entries<number[]>(payload.by_tag)) {
+          for (let i = 0; i < series.length; i += 3) {
+            const period = year + "-" + String(series[i]).padStart(2, "0")
+            rows.push([period, tag, series[i + 1], series[i + 2]])
+          }
+        }
+        return rows
+      }),
     ].sort((a: any[], b: any[]) => a[0].localeCompare(b[0]) || compareTags(a[1], b[1])),
     stage_hotspots: {
       ...topics.value.stage_hotspots,
@@ -3583,7 +3522,7 @@ async function loadActiveData() {
     try {
       if (key === "topics") await ensureTopicRows()
       if (key === "nodes") await ensureNodesData()
-      if (key === "overview-activity") await ensureOverviewActivityData()
+      if (key === "members") await ensureMemberWindows()
       if (id !== viewRequest) return
       normalizeKnownSelection(key)
       if (key === "topic-detail") ensureDefaultTopicDetail()
@@ -3608,9 +3547,7 @@ async function loadActiveData() {
   tabLoading.value = true
   loadError.value = ""
   try {
-    if (key === "overview-activity") {
-      await ensureOverviewActivityData()
-    } else if (key === "topics" || key === "topic-detail") {
+    if (key === "topics" || key === "topic-detail") {
       if (!loadedData.has("topics-base")) {
         topics.value = { ...topics.value, ...(await getJson("dynamic-topics.json")) }
         loadedData.add("topics-base")
@@ -3624,6 +3561,7 @@ async function loadActiveData() {
       await ensureNodeDetailIndex()
     } else if (key === "members") {
       await ensureMemberData()
+      await ensureMemberWindows()
     } else if (key === "member-details") {
       await ensureMemberIndex()
     } else if (key === "lifecycle") {
@@ -3686,9 +3624,7 @@ watch([
     if (activeTab.value === "content" && contentView.value === "node-detail" && selectedNode.value) {
       await loadNodePeriodPosts()
     }
-    if (activeTab.value === "overview" && overviewView.value === "trend") {
-      await ensureOverviewActivityData()
-    }
+    if (activeTab.value === "community" && communityView.value === "trends") await ensureMemberWindows()
     await renderActiveTab()
     syncDashboardUrl("replace")
   } catch (error) {
@@ -3837,6 +3773,21 @@ onMounted(async () => {
   window.addEventListener("popstate", restoreDashboardUrl)
   window.addEventListener("resize", resizeDashboardCharts)
   try {
+    const params = new URLSearchParams(window.location.search)
+    const tab = params.get("tab") || "overview"
+    const initialOverview = tab === "overview" && !params.has("overview")
+    const keyword = tab === "content" && ["content-evolution", "content-detail"].includes(params.get("view") || "")
+    // Start the selected view's dependency chain during the initial metadata request.
+    if (initialOverview || ["content", "community", "engagement"].includes(tab)) {
+      void ensureChartRuntime().catch(() => {})
+    }
+    if (initialOverview) void import("./views/OverviewTrendView.vue").catch(() => {})
+    if (keyword) {
+      void import("./views/ContentHotspotsView.vue").catch(() => {})
+      void getJson("dynamic-content-hotspots-index.json").catch(() => {})
+    } else if (tab === "content" && (!params.has("view") || params.get("view") === "topics")) {
+      void getJson("dynamic-topics.json").catch(() => {})
+    }
     const [overviewPayload, eventPayload, nodeMetadataPayload] = await Promise.all([
       getJson("dynamic-overview.json"),
       getJson("dynamic-events.json"),
@@ -3877,10 +3828,8 @@ onBeforeUnmount(() => {
   <div class="dashboard-shell">
     <DashboardHeader
       :active-tab="activeTab"
-      :tabs="loading ? [] : tabs"
-      :data-scope="headerDataScope"
-      :compact-data-scope="compactHeaderDataScope"
-      :narrow-data-scope="narrowHeaderDataScope"
+      :tabs="tabs"
+      :inert="loading"
       @select="selectTab"
     >
       <template #tools>
@@ -3894,9 +3843,9 @@ onBeforeUnmount(() => {
     <SubtabNav v-if="activeTab === 'community'" :active="communityView" :items="communitySubtabs" label="成员页面" @select="selectCommunityView" />
     <SubtabNav v-if="activeTab === 'observations'" :active="observationView" :items="observationSubtabs" label="观察页面" @select="selectObservationView" />
     <section
-      v-if="!loading && !['observations', 'about'].includes(activeTab) && !(activeTab === 'overview' && overviewView !== 'trend')"
+      v-if="!['observations', 'about'].includes(activeTab) && !(activeTab === 'overview' && overviewView !== 'trend')"
       class="filter-band"
-      :class="{ expanded: filterExpanded }"
+      :class="{ expanded: filterExpanded, pending: loading }"
       aria-label="全局时间筛选"
     >
       <button class="mobile-filter-summary" type="button" :aria-expanded="filterExpanded" @click="filterExpanded = !filterExpanded">
@@ -3975,6 +3924,8 @@ onBeforeUnmount(() => {
       :summary="currentSummary"
       :previous="previousSummary"
       :activity-metric="overviewActivityMetric"
+      :activity-state="activityState"
+      @retry="loadOverviewActivity"
       @select-activity-metric="selectOverviewActivityMetric"
       @ready="renderActiveTab"
     />
@@ -3984,7 +3935,6 @@ onBeforeUnmount(() => {
       v-model:top-limit="topLimit"
       v-model:trend-limit="trendLimit"
       :summary="currentSummary"
-      :previous-summary="previousSummary"
       :post-summary="postSummary"
       :evolution-chart-style="topicEvolutionChartStyle"
       :ranking-columns="topicEvolutionRankingColumns"
@@ -4026,7 +3976,7 @@ onBeforeUnmount(() => {
           </div>
           <section class="topic-detail-trend">
             <DetailTrendHeader v-model="trendMetric" :title="selectedTag">
-              统计带有该话题标签的帖子，占比以同期全部有效帖子为基数。点击主话题的圆点可查看该期代表帖子。
+              占比以同期全部有效帖子为基数。
               <template #comparison><ComparisonSelect v-model="comparedTags" label="对比话题" :options="topicComparisonOptions" :exclude="[selectedTag]" :suggested-values="topicComparisonSuggestedValues" :loading="tagComparisonLoading" /></template>
             </DetailTrendHeader>
             <p v-if="tagComparisonError" class="comparison-error">{{ tagComparisonError }}</p>
@@ -4206,7 +4156,7 @@ onBeforeUnmount(() => {
           </section>
           <section class="member-direction-panel">
             <header class="block-header-with-control">
-              <div><h3>参与方向变化</h3><p>按年度展示发帖或评论所涉及的 Top 10。评论按参与过的帖子去重，关键词取自这些帖子的标题。</p></div>
+              <div><h3>参与方向变化</h3><p>按年列出发帖或评论涉及的前 10 项，仅展示区间覆盖该年全部已收录月份的年份。评论按参与的帖子去重。</p></div>
               <div class="member-direction-controls">
                 <div class="segmented compact-segmented" aria-label="成员参与行为">
                   <button :class="{ active: memberDirectionActivity === 'topics' }" @click="memberDirectionActivity = 'topics'">发帖</button>
@@ -4220,7 +4170,7 @@ onBeforeUnmount(() => {
               </div>
             </header>
             <div v-if="memberDirectionHasData" id="member-direction" class="chart member-direction-chart"></div>
-            <p v-else class="empty-state compact-empty">当前成员在所选年份内暂无对应参与方向数据。</p>
+            <p v-else class="empty-state compact-empty">{{ memberDirectionYears.length ? "所选年份暂无参与方向数据。" : "所选区间未覆盖完整的年度统计范围。" }}</p>
           </section>
           <p class="member-profile-scope-note detail-history-note"><strong>全历史参与</strong>节点分别按发帖数和评论数排名，话题和标题关键词按发帖数排名；代表评论至少获得 3 次感谢。</p>
           <RankedColumns :columns="memberProfileRankingColumns" scope="全历史" @select="selectRankedItem" />
@@ -4312,5 +4262,5 @@ onBeforeUnmount(() => {
     </main>
   </div>
   <BackToTop />
-  <DashboardFooter :year="footerYear" @about="openAbout" />
+  <DashboardFooter :year="footerYear" />
 </template>

@@ -77,7 +77,7 @@ function metricNote(metric: any) {
 
 const periodNoun = computed(() => props.periodType === "year" ? "年" : "月")
 const metricLabels = { topics: "帖子", comments: "评论", members: "新增成员", authors: "发帖用户",
-  commenters: "评论用户", favorites: "收藏", thanks: "帖子感谢", commentsPerTopic: "同期评论 / 帖子" }
+  commenters: "评论用户", favorites: "收藏", thanks: "帖子感谢", commentsPerTopic: "平均回复" }
 const periodViewLabel = computed(() => props.periodType === "year" ? "年度" : "月度")
 const reportLabel = computed(() => props.periodType === "year" ? "社区年报" : "社区月报")
 const previousPeriodLabel = computed(() => props.periodType === "year" ? "上一年" : "上个月")

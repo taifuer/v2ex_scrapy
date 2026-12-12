@@ -14,7 +14,7 @@ def change_text(current: float, previous: float) -> str:
 def discussion_title(current_topics: float, previous_topics: float,
                      current_density: float, previous_density: float) -> str:
     if current_topics < previous_topics and current_density > previous_density:
-        return "帖子减少，同期评论与发帖之比提高"
+        return "帖子减少，平均每帖回复增加"
     if current_topics > previous_topics and current_density < previous_density:
-        return "帖子增加，同期评论与发帖之比降低"
+        return "帖子增加，平均每帖回复减少"
     return "前后五年的帖子与评论规模"

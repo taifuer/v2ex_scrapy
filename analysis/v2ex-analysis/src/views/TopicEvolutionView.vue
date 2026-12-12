@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue"
+import MetricStrip from "../components/MetricStrip.vue"
 import AggregateGroupCards from "../components/AggregateGroupCards.vue"
 import AggregateGroupTrend from "../components/AggregateGroupTrend.vue"
 import DeferredSection from "../components/DeferredSection.vue"
@@ -14,7 +15,6 @@ import { formatNumber } from "../utils/format"
 
 defineProps<{
   summary: any
-  previousSummary: any
   postSummary: any
   topLimit: number
   trendLimit: number
@@ -44,9 +44,6 @@ const emit = defineEmits<{
   groupsReady: []
 }>()
 
-function change(current: number, previous: number) {
-  return previous ? ((current - previous) / previous) * 100 : 0
-}
 
 function formatPercent(value: number, signed = false) {
   return `${signed && value > 0 ? "+" : ""}${value.toFixed(1)}%`
@@ -64,17 +61,14 @@ onMounted(() => emit("ready"))
 </script>
 
 <template>
-  <section class="view-section">
-    <PageHeader title="话题演变" description="默认展示所选时间范围内帖子数最多的话题；点击话题即可查看详情。" />
-
-    <div class="metric-grid six">
-      <MetricTile label="帖子" :value="formatNumber(summary.topics)" :note="`较上期 ${formatPercent(change(summary.topics, previousSummary.topics), true)}`" :down="change(summary.topics, previousSummary.topics) < 0" />
-      <MetricTile label="评论" :value="formatNumber(summary.comments)" :note="`较上期 ${formatPercent(change(summary.comments, previousSummary.comments), true)}`" :down="change(summary.comments, previousSummary.comments) < 0" />
-      <MetricTile label="月均帖子" :value="formatNumber(postSummary.monthlyTopics)" note="所选时间范围" />
-      <MetricTile label="平均回复" :value="formatNumber(summary.topics ? summary.replies / summary.topics : 0, 1)" note="本区间帖子的累计回复" />
+  <section class="view-section evolution-page">
+    <PageHeader title="话题演变" description="按 V2EX 原始标签统计，同一话题每帖只计一次。" />
+    <MetricStrip class="evolution-summary">
+      <MetricTile label="活跃收录话题" :value="formatNumber(postSummary.activeTags)" note="区间内有发帖" />
+      <MetricTile label="月均帖子" :value="formatNumber(postSummary.monthlyTopics)" note="全站发帖量" />
+      <MetricTile label="平均回复" :value="formatNumber(summary.topics ? summary.replies / summary.topics : 0, 1)" note="每帖累计回复" />
       <MetricTile label="零回复率" :value="formatPercent(summary.zeroReplyRate)" :note="`${formatNumber(summary.zeroReplies)} 个帖子`" />
-      <MetricTile label="活跃收录话题" :value="formatNumber(postSummary.activeTags)" note="所选时间范围内有发帖" />
-    </div>
+    </MetricStrip>
 
     <ViewSectionNav :items="[
       { id: 'topic-evolution-panel', label: '话题演变' },
@@ -85,7 +79,7 @@ onMounted(() => emit("ready"))
 
     <article id="topic-evolution-panel" class="analysis-block full section-anchor">
       <header class="block-header-with-control">
-        <div><h2>各期话题排名</h2><p>每列展示该月或该年帖子数最多的话题，行表示当期排名；颜色越深，帖子数越多，拖动底部时间条可浏览历史。</p></div>
+        <div><h2>各期话题排名</h2><p>按期内帖子数从高到低排列，颜色越深，帖子越多。</p></div>
         <div class="segmented compact-segmented" aria-label="话题数量">
           <button :class="{ active: topLimit === 10 }" @click="emit('update:topLimit', 10)">Top 10</button>
           <button :class="{ active: topLimit === 20 }" @click="emit('update:topLimit', 20)">Top 20</button>

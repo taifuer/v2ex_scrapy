@@ -1,5 +1,5 @@
 import { initChart, type DashboardChart } from "./chartRuntime"
-import { chartTheme } from "./chartTheme"
+import { chartTheme, overviewLaneColors } from "./chartTheme"
 
 export type PresentationChartSpec = {
   kind: "line" | "small_multiples" | "hourly_bars" | "grouped_bar" | "horizontal_bar"
@@ -18,7 +18,7 @@ export type PresentationChartHandle = { resize: () => void; dispose: () => void 
 
 const palette = ["#3678b5", "#d77a36", "#20887b", "#8857aa", "#cc5278", "#657482"]
 const namedColors: Record<string, string> = {
-  "帖子": "#d94841", "评论": "#4e79a7", "新增成员": "#21877c",
+  "新增成员": overviewLaneColors[0], "帖子": overviewLaneColors[1], "评论": overviewLaneColors[2],
   "AI": "#d94841", "ChatGPT": "#d77a36", "模型": "#8857aa",
   "DeepSeek": "#21877c", "Cursor": "#b2762d", "Claude Code": "#8857aa",
   "Agent": "#0891a0", "Codex": "#3678b5", "Python": "#3678b5", "Java": "#d77a36",

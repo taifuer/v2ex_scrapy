@@ -73,19 +73,14 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   await page.getByRole("button", { name: "发帖", exact: true }).click()
   await expect(page.getByRole("button", { name: "发帖", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect(activityHeatmap).toHaveAttribute("data-metric", "topics")
-  await expect(page.locator(".dashboard-footer-inner").getByRole("link", { name: "V2EX", exact: true })).toHaveAttribute("href", "https://v2ex.com/")
+  await expect(page.locator(".dashboard-footer-inner")).not.toContainText("数据来源")
   await expect(page.locator(".dashboard-footer-inner")).not.toContainText("非官方项目")
   await expect(page.locator(".dashboard-footer-inner").getByRole("link", { name: "邮箱", exact: true })).toHaveCount(0)
-  const footerSeparators = page.locator(".dashboard-footer-separator")
-  if ((page.viewportSize()?.width || 0) <= 680) {
-    await expect(footerSeparators.first()).toBeHidden()
-  } else {
-    await expect(footerSeparators.first()).toBeVisible()
-  }
-  await expect(page.locator(".data-scope")).toHaveText(/^\d{4}-\d{2} 至 \d{4}-\d{2}/)
-  await expect(page.locator(".data-scope")).toContainText("用户")
-  await expect(page.locator(".data-scope")).toContainText("帖子")
-  await expect(page.locator(".data-scope")).toContainText("评论")
+  await expect(page.locator(".dashboard-header small")).toHaveCount(0)
+  const project = page.locator(".dashboard-footer").getByRole("link", { name: "GitHub 项目" })
+  await expect(project).toHaveAttribute("href", "https://github.com/taifuer/v2ex_scrapy")
+  await expect(project).toHaveAttribute("target", "_blank")
+  await expect.poll(() => project.locator("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   await expect(page.getByRole("tab", { name: "数据概览", exact: true })).toHaveClass(/active/)
   await expect(page.getByRole("tab", { name: "规模分布", exact: true })).toBeVisible()
   await expect(page.getByRole("tab", { name: "月度", exact: true })).toBeVisible()
@@ -153,22 +148,25 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   await expect(page.locator(".dashboard-footer-inner")).toContainText(`© ${new Date().getFullYear()}`)
 
   await page.getByRole("button", { name: "观察", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "技术主线仍在，AI 工具、数字协作与生活经验正在重塑社区讨论", exact: true })).toBeVisible()
+  await expect(page.locator(".observation-brief h2")).toHaveText(/发帖量|社区规模/)
+  await expect(page.locator(".observation-brief")).toContainText("平均每帖回复")
+  await expect(page.locator(".observations-view")).toContainText("9:00 至 18:00")
   await expect(page.locator(".observation-item")).toHaveCount(10)
-  await expect(page.getByRole("heading", { name: "拼车、会员与订阅正在形成新的社区协作场景", exact: true })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "收藏与感谢对应两套不同的内容价值", exact: true })).toBeVisible()
+  await expect(page.locator(".observation-brief + .observation-grid")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "拼车与会员订阅话题的发帖量变化", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "收藏榜与感谢榜的内容差异", exact: true })).toBeVisible()
   await expect(page.locator(".filter-band")).toHaveCount(0)
   await expect(page.getByRole("link", { name: "官方说明", exact: true })).toHaveAttribute("href", "https://www.v2ex.com/t/1037849")
-  const appleObservation = page.locator(".observation-item").filter({ hasText: "Apple 生态是十年间最稳定的社区主线之一" })
+  const appleObservation = page.locator(".observation-item").filter({ hasText: "近十年，Apple 生态相关帖子约占一成" })
   await expect(appleObservation.getByRole("link")).toHaveText(["Apple", "iOS", "Mac", "MacBook", "macOS"])
   const aiObservation = page.locator(".observation-item").filter({ hasText: "AI 讨论从聊天产品扩展到模型与编码智能体" })
   await expect(aiObservation.getByRole("link")).toHaveText(["AI", "Codex", "Claude Code", "Agent"])
   await expect(aiObservation.getByRole("link", { name: "AI", exact: true })).toHaveAttribute("href", /view=topic-detail/)
   expect(await aiObservation.getByRole("link").evaluateAll((links) => links.slice(1).every((link) => link.getAttribute("href")?.includes("view=content-detail")))).toBe(true)
-  const subscriptionObservation = page.locator(".observation-item").filter({ hasText: "拼车、会员与订阅正在形成新的社区协作场景" })
+  const subscriptionObservation = page.locator(".observation-item").filter({ hasText: "拼车与会员订阅话题的发帖量变化" })
   await expect(subscriptionObservation.getByRole("link")).toHaveText(["拼车", "88vip", "订阅"])
   expect(await subscriptionObservation.getByRole("link").evaluateAll((links) => links.every((link) => link.getAttribute("href")?.includes("view=topic-detail")))).toBe(true)
-  const thankedObservation = page.locator(".observation-item").filter({ hasText: "收藏与感谢对应两套不同的内容价值" })
+  const thankedObservation = page.locator(".observation-item").filter({ hasText: "收藏榜与感谢榜的内容差异" })
   await expect(thankedObservation.locator(".observation-source")).toHaveText("2018-07-23 00:06 · 帖子 #473163")
   await expect(page).toHaveURL(/tab=observations/)
   await expect(page.getByRole("tab", { name: "数据解读", exact: true })).toHaveAttribute("aria-selected", "true")
@@ -218,27 +216,33 @@ test("presents offline observations as a stateful HTML slide deck", async ({ pag
   expect(dimensions.stageWidth).toBe(dimensions.stageClientWidth)
 })
 
-test("opens the about page from the footer without extending primary navigation", async ({ page }) => {
+test("opens the about page from the primary navigation", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await page.getByRole("link", { name: "关于本站", exact: true }).click()
+  const about = page.locator(".tab-list").getByRole("button", { name: "关于", exact: true })
+  await about.click()
+  await expect(about).toHaveAttribute("aria-current", "page")
 
   await expect(page).toHaveURL(/tab=about/)
+  const current = page.locator(".dashboard-footer").getByRole("link", { name: "V2EX 看板" })
+  await expect(current).toHaveJSProperty("href", page.url())
   await expect(page.getByRole("heading", { name: "关于本站", exact: true })).toBeVisible()
   await expect(page.locator(".about-document-header")).toContainText("非官方社区观察项目")
+  await expect(page.locator(".about-document-header").getByRole("link", { name: "V2EX" })).toHaveAttribute("href", "https://v2ex.com/")
   await expect(page.getByRole("heading", { name: "数据概况", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "分析内容", exact: true })).toBeVisible()
+  await expect(page.locator(".about-document")).not.toContainText("？")
   await expect(page.getByRole("heading", { name: "分析覆盖", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "数据说明", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "话题与标题关键词", exact: true })).toBeVisible()
   await expect(page.locator(".about-summary-list").first()).toContainText(`2010-04 至 ${latestCompleteMonth}`)
-  await expect(page.locator(".about-summary-list").first()).toContainText("有效帖子：")
-  await expect(page.locator(".about-summary-list").first()).toContainText("数据范围：")
+  await expect(page.locator(".about-summary-list").first()).toContainText("有效帖子")
+  await expect(page.locator(".about-summary-list").first()).toContainText("数据范围")
   await expect(page.locator(".about-summary-list").first()).not.toContainText("看板生成：")
   await expect(page.locator(".about-summary-list").first()).not.toContainText("分析版本：")
-  await expect(page.locator(".about-summary-list").nth(1)).toContainText(`重点话题：${topicCount} 个`)
-  await expect(page.locator(".about-summary-list").nth(1)).toContainText("可检索标题关键词：")
-  await expect(page.locator(".about-summary-list").nth(1)).toContainText("收录节点：")
-  await expect(page.locator(".about-summary-list").nth(1)).toContainText("成员详情：")
+  await expect(page.locator(".about-summary-list").nth(1).locator("strong").first()).toHaveText(`${topicCount} 个`)
+  await expect(page.locator(".about-summary-list").nth(1)).toContainText("可检索标题关键词")
+  await expect(page.locator(".about-summary-list").nth(1)).toContainText("收录节点")
+  await expect(page.locator(".about-summary-list").nth(1)).toContainText("成员详情")
   const summarySections = page.locator(".about-summary-grid > div")
   const [dataSummaryBox, coverageBox] = await Promise.all([
     summarySections.first().boundingBox(),
@@ -254,7 +258,7 @@ test("opens the about page from the footer without extending primary navigation"
   await expect(page.locator(".about-view").getByRole("link", { name: "邮箱", exact: true })).toHaveAttribute("href", "mailto:taifu@taifua.com")
   await expect(page.locator(".about-document").getByRole("heading", { name: "关于本站", exact: true })).toBeVisible()
   await expect(page.locator(".filter-band")).toHaveCount(0)
-  await expect(page.locator(".tab-list button")).toHaveCount(5)
+  await expect(page.locator(".tab-list button")).toHaveCount(6)
   const aboutWidths = await page.locator(".about-view").evaluate((view) => {
     const document = view.querySelector<HTMLElement>(".about-document")!
     const header = document.querySelector<HTMLElement>(".about-document-header")!
@@ -291,7 +295,7 @@ test("browses the data index without adding a primary navigation item", async ({
 
   await expect(page).toHaveURL(/tab=about.*about=catalog|about=catalog.*tab=about/)
   await expect(page.getByRole("heading", { name: "数据索引", exact: true })).toBeVisible()
-  await expect(page.locator(".tab-list button")).toHaveCount(5)
+  await expect(page.locator(".tab-list button")).toHaveCount(6)
   await expect(page.locator(".catalog-type-tabs button")).toHaveCount(3)
   await expect(page.locator(".catalog-type-tabs button").first()).toContainText(String(topicCount))
   const mobileCatalog = (page.viewportSize()?.width || 0) <= 680
@@ -608,7 +612,7 @@ test("uses existing annual topic representatives for a selected year", async ({ 
   expect(new Set(periodCommentRequests).size).toBe(1)
 })
 
-test("compares topic trends without changing the primary topic detail", async ({ page }) => {
+test("compares topic trends without changing the primary topic detail", async ({ page, isMobile }) => {
   await page.goto("/?tab=content&view=topic-detail&tag=AI", { waitUntil: "domcontentloaded" })
   await expect(page.getByRole("heading", { name: "话题详情：AI", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "添加对比", exact: true })).toBeVisible()
@@ -632,12 +636,13 @@ test("compares topic trends without changing the primary topic detail", async ({
   await expect(page.locator("#topic-detail .ranked-column")).toHaveCount(3)
 
   const trendCanvas = page.locator("#topic-detail-trend canvas")
-  const canvasBeforeLegendClick = await trendCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
-  const trendBox = await page.locator("#topic-detail-trend").boundingBox()
-  expect(trendBox).not.toBeNull()
-  await page.mouse.click(trendBox!.x + 21, trendBox!.y + trendBox!.height - 14)
-  await expect.poll(() => trendCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL()))
-    .not.toBe(canvasBeforeLegendClick)
+  await trendCanvas.scrollIntoViewIfNeeded()
+  const position = await trendCanvas.evaluate(canvas => ({ x: 21, y: canvas.clientHeight - 14 }))
+  const toggleLegend = () => isMobile ? trendCanvas.tap({ position }) : trendCanvas.click({ position })
+  const snapshot = () => trendCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+  const canvasBeforeLegendClick = await snapshot()
+  await toggleLegend()
+  await expect.poll(async () => await snapshot() !== canvasBeforeLegendClick).toBe(true)
   await expect.poll(() => trendCanvas.evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext("2d")
     const pixels = context?.getImageData(0, 0, canvas.width, Math.floor(canvas.height * 0.78)).data || []
@@ -649,7 +654,7 @@ test("compares topic trends without changing the primary topic detail", async ({
     }
     return bluePixels
   })).toBeGreaterThan(10)
-  await page.mouse.click(trendBox!.x + 21, trendBox!.y + trendBox!.height - 14)
+  await toggleLegend()
   await expect.poll(() => trendCanvas.evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext("2d")
     const pixels = context?.getImageData(0, 0, canvas.width, Math.floor(canvas.height * 0.78)).data || []
@@ -1151,7 +1156,7 @@ test("shows exact annual profiles and defaults to a sufficiently complete curren
   await expect(page.getByLabel("选择年份")).toHaveValue("2026")
   await expect(annualView.getByRole("heading", { name: new RegExp(`${latestCompleteMonth.slice(0, 4)} 年数据.*截至 ${Number(latestCompleteMonth.slice(5))} 月`) })).toBeVisible()
   await expect(annualView.locator(".monthly-metrics .metric")).toHaveCount(8)
-  await expect(annualView.locator(".monthly-metrics")).toContainText("同期评论 / 帖子")
+  await expect(annualView.locator(".monthly-metrics")).toContainText("平均回复")
   await expect(annualView.locator(".monthly-metrics + :is(.period-events, .ranked-columns)")).toBeVisible()
   await expect(annualView.locator(".ranked-columns")).toHaveCSS("background-color", "rgb(255, 255, 255)")
   await expect(annualView.locator(".period-insights")).toHaveCount(0)
@@ -1203,6 +1208,7 @@ test("loads global entity indexes only when search opens", async ({ page }) => {
   expect(indexRequests).toEqual([])
   await page.getByRole("button", { name: "全局搜索", exact: true }).click()
   await expect(page.getByRole("listbox", { name: "近期热点" })).toBeVisible()
+  await expect(page.getByRole("dialog")).not.toContainText("全站查找")
   await expect(page.getByRole("group", { name: "近期热门话题" })).toHaveCount(0)
   await expect(page.locator(".global-search-suggestions section button")).toHaveCount(10)
   await expect(page.getByRole("button", { name: "查看所有收录话题、关键词和节点", exact: true })).toBeVisible()
@@ -1340,7 +1346,7 @@ test("restores and navigates the monthly data view", async ({ page }) => {
   await expect(monthlyView.getByRole("heading", { name: "2026 年 2 月数据", exact: true })).toBeVisible()
   await expect(page.locator(".filter-band")).toHaveCount(0)
   await expect(monthlyView.locator(".monthly-metrics .metric")).toHaveCount(8)
-  await expect(monthlyView.locator(".monthly-metrics")).toContainText("同期评论 / 帖子")
+  await expect(monthlyView.locator(".monthly-metrics")).toContainText("平均回复")
   await expect(monthlyView.locator(".monthly-metrics + :is(.period-events, .ranked-columns)")).toBeVisible()
   await expect(monthlyView.getByText("热门话题", { exact: true })).toBeVisible()
   await expect(monthlyView.getByText("热门标题关键词", { exact: true })).toBeVisible()
@@ -1363,6 +1369,7 @@ test("restores and navigates the monthly data view", async ({ page }) => {
   await expect(page.getByLabel("选择月份").locator("option").first()).toHaveAttribute("value", latestCompleteMonth)
   await expect(page.getByLabel("选择月份").locator(`option[value='${nextIncompleteMonth}']`)).toHaveCount(0)
   expect(dataRequests).toContain("dynamic-monthly-ranking-2026-02.json")
+  expect(dataRequests).not.toContain("dynamic-monthly-ranking-2025-02.json")
   expect(dataRequests).not.toContain("dynamic-monthly-ranking-2026-03.json")
   expect(dataRequests).not.toContain("dynamic-topics.json")
   expect(dataRequests).not.toContain("dynamic-nodes.json")
@@ -1563,13 +1570,6 @@ test("has no serious accessibility violations in the core dashboard", async ({ p
 test("keeps responsive header and filter visuals stable", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await expect(page.locator("#overview-trend canvas")).toBeVisible()
-  // Monthly data updates should not invalidate either header layout snapshot.
-  await page.locator(".dashboard-header small").evaluateAll((elements) => {
-    elements.forEach((element) => {
-      const htmlElement = element as HTMLElement
-      htmlElement.style.color = "transparent"
-    })
-  })
   await expect(page.locator(".dashboard-header")).toHaveScreenshot("dashboard-header.png", { animations: "disabled" })
   await page.locator(".period-select-shell select").evaluateAll((selects) => {
     selects.forEach((select, index) => {
@@ -1676,27 +1676,33 @@ test("keeps the narrow header on one line without horizontal overflow", async ({
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await expect(page.locator("#overview-trend canvas")).toBeVisible()
-  await expect(page.locator(".data-scope-narrow")).toBeVisible()
-  await expect(page.locator(".data-scope-compact")).toBeHidden()
+  await expect(page.locator(".tab-list button")).toHaveCount(6)
   const layout = await page.evaluate(() => ({
     documentWidth: document.documentElement.scrollWidth,
     viewportWidth: window.innerWidth,
-    scopeHeight: document.querySelector<HTMLElement>(".data-scope-narrow")?.getBoundingClientRect().height || 0,
   }))
   expect(layout.documentWidth).toBe(layout.viewportWidth)
-  expect(layout.scopeHeight).toBeLessThan(18)
 
-  for (const width of [360, 375, 390]) {
+  for (const width of [320, 360, 375, 390, 681, 768]) {
     await page.setViewportSize({ width, height: 800 })
     const headerBounds = await page.evaluate(() => {
       const brand = document.querySelector<HTMLElement>(".brand-link")?.getBoundingClientRect()
       const search = document.querySelector<HTMLElement>(".header-search-button")?.getBoundingClientRect()
+      const nav = document.querySelector<HTMLElement>(".tab-list")!
       return {
+        overflow: nav.scrollWidth - nav.clientWidth,
+        left: nav.getBoundingClientRect().left,
+        right: nav.getBoundingClientRect().right,
         brandRight: brand?.right || 0,
         searchLeft: search?.left || 0,
       }
     })
     expect(headerBounds.brandRight).toBeLessThanOrEqual(headerBounds.searchLeft)
+    expect(headerBounds.overflow).toBeLessThanOrEqual(0)
+    if (width > 680) {
+      expect(headerBounds.brandRight).toBeLessThanOrEqual(headerBounds.left)
+      expect(headerBounds.right).toBeLessThanOrEqual(headerBounds.searchLeft)
+    }
   }
 })
 

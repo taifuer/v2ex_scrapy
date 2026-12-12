@@ -4,9 +4,6 @@ type TabItem = { id: string; label: string }
 defineProps<{
   activeTab: string
   tabs: TabItem[]
-  dataScope: string
-  compactDataScope: string
-  narrowDataScope: string
 }>()
 
 const emit = defineEmits<{ select: [id: string] }>()
@@ -15,17 +12,12 @@ const emit = defineEmits<{ select: [id: string] }>()
 <template>
   <header class="dashboard-header">
     <div class="dashboard-header-inner">
-      <div class="dashboard-brand">
-        <a class="brand-link" href="./" aria-label="刷新 V2EX 看板首页">
-          <span class="brand-mark">V2</span>
-          <span>
-            <h1>V2EX 看板</h1>
-            <small class="data-scope data-scope-full">{{ dataScope }}</small>
-          </span>
+      <h1 class="dashboard-brand">
+        <a class="brand-link" href="./" title="返回首页">
+          <span class="brand-mark" aria-hidden="true">V2</span>
+          V2EX 看板
         </a>
-      </div>
-      <small class="data-scope-mobile data-scope-compact">{{ compactDataScope }}</small>
-      <small class="data-scope-mobile data-scope-narrow">{{ narrowDataScope }}</small>
+      </h1>
       <nav class="tab-list" aria-label="分析视图">
         <button
           v-for="tab in tabs"

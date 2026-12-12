@@ -16,7 +16,7 @@ import TrendDataTable from "../components/TrendDataTable.vue"
 import ViewSectionNav from "../components/ViewSectionNav.vue"
 import { getJson } from "../services/dataClient"
 import type { DashboardChart } from "../chartRuntime"
-import { categoricalColors, chartTheme, comparisonColors, heatmapColors } from "../chartTheme"
+import { categoricalColors, chartTheme, comparisonColors, heatmapColors, heatmapText } from "../chartTheme"
 import type {
   Grain, RankedColumn, RankedItem, RepresentativeComment,
   RepresentativeCommentSummary, SearchOption,
@@ -24,6 +24,7 @@ import type {
 import { aggregateItemDisplayMinimum } from "../utils/aggregateGroups"
 import { renderDetailTrend, type TrendMetric } from "../utils/detailTrend"
 import { paginationItems } from "../utils/pagination"
+import { hasComparison, momentumRankings, shiftMonth, yearWindows } from "../utils/periodAnalysis"
 import { chartTooltip, escapeHtml } from "../utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "../utils/representativeComments"
 import { clearLegendHoverAfterSelection, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "../utils/chartLayout"
@@ -56,7 +57,6 @@ type HotspotItem = {
   tagRank: number
   isNew: boolean
 }
-type ContentMomentumItem = { term: string; count: number; delta: number }
 type RelationMode = "terms" | "topics"
 type ContentPost = {
   id: number
@@ -164,13 +164,6 @@ let scrollToPostsAfterPeriodChange = false
 const heatmapTermIndices = new Map<string, number[]>()
 let hoveredHeatmapTerm = ""
 
-function shiftMonth(period: string, offset: number) {
-  const [year, month] = period.split("-").map(Number)
-  const monthIndex = year * 12 + month - 1 + offset
-  const shiftedYear = Math.floor(monthIndex / 12)
-  const shiftedMonth = monthIndex - shiftedYear * 12 + 1
-  return `${shiftedYear}-${String(shiftedMonth).padStart(2, "0")}`
-}
 
 function toItem(row: HotspotRow): HotspotItem {
   return {
@@ -195,13 +188,34 @@ const selectedPeriodModel = computed({
 const availablePeriods = computed(() => Object.keys(index.value?.period_totals || {})
   .filter(period => period >= props.fromPeriod && period <= props.toPeriod))
 
+const windows = computed(() => yearWindows(
+  Object.keys(index.value?.period_totals || {}).sort(), props.fromPeriod, props.toPeriod,
+))
+const fullYears = computed(() => windows.value.filter(w => !w.partial).map(w => w.year))
 const displayRows = computed<HotspotItem[]>(() => {
   if (props.grain === "month") {
     return rows.value.map(toItem).filter(item => item.period >= props.fromPeriod && item.period <= props.toPeriod)
   }
-  const startYear = props.fromPeriod.slice(0, 4)
-  const endYear = props.toPeriod.slice(0, 4)
-  return annualRows.value.map(toItem).filter(item => item.period >= startYear && item.period <= endYear)
+  const result = annualRows.value.map(toItem).filter(item => fullYears.value.includes(item.period))
+  for (const { year, start, end, partial } of windows.value) {
+    if (!partial) continue
+    if (start === end) {
+      result.push(...rows.value.filter(row => row[0] === start).map(row => ({ ...toItem(row), period: year })))
+      continue
+    }
+    // Counts cover the full ranked vocabulary, not just the monthly Top 30.
+    const counts = new Map<string, number>()
+    for (const item of selectedMonthlyItems.value) {
+      if (item.period.startsWith(year)) counts.set(item.term, (counts.get(item.term) || 0) + item.count)
+    }
+    const total = contentPeriodTotals.value.get(year) || 1
+    const ordered = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+    ordered.slice(0, 30).forEach(([term, count], i) => result.push({
+      period: year, term, count, share: count / total * 100, contentRank: i + 1,
+      authors: 0, nodes: 0, burst: 0, score: 0, tagCount: 0, tagRank: 0, isNew: false,
+    }))
+  }
+  return result
 })
 
 const displayPeriods = computed(() => props.grain === "month"
@@ -293,7 +307,7 @@ const contentGroupCards = computed(() => {
       ...group,
       count,
       share: rangeTotal ? count / rangeTotal * 100 : 0,
-      shareDelta: currentTotal && previousTotal ? currentShare - previousShare : null,
+      shareDelta: hasComparison(periodTotals, analysisEndPeriod.value) ? currentShare - previousShare : null,
       topTerms: terms,
     }
   }).sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, "zh-CN"))
@@ -314,40 +328,10 @@ const contentGroupDisplayCards = computed(() => contentGroupCards.value.map(grou
   })),
 })))
 
-const contentMomentum = computed<{ rising: ContentMomentumItem[]; falling: ContentMomentumItem[] }>(() => {
-  if (!analysisEndPeriod.value) return { rising: [], falling: [] }
-  const currentStart = shiftMonth(analysisEndPeriod.value, -11)
-  const previousStart = shiftMonth(analysisEndPeriod.value, -23)
-  const previousEnd = shiftMonth(analysisEndPeriod.value, -12)
-  const currentCounts = new Map<string, number>()
-  const previousCounts = new Map<string, number>()
-  for (const item of evolutionMonthlyItems.value) {
-    if (item.period >= currentStart && item.period <= analysisEndPeriod.value) {
-      currentCounts.set(item.term, (currentCounts.get(item.term) || 0) + item.count)
-    } else if (item.period >= previousStart && item.period <= previousEnd) {
-      previousCounts.set(item.term, (previousCounts.get(item.term) || 0) + item.count)
-    }
-  }
-  const periodTotals = index.value?.period_totals || {}
-  const currentTotal = Object.entries(periodTotals)
-    .filter(([period]) => period >= currentStart && period <= analysisEndPeriod.value)
-    .reduce((sum, [, total]) => sum + Number(total || 0), 0)
-  const previousTotal = Object.entries(periodTotals)
-    .filter(([period]) => period >= previousStart && period <= previousEnd)
-    .reduce((sum, [, total]) => sum + Number(total || 0), 0)
-  if (!currentTotal || !previousTotal) return { rising: [], falling: [] }
-  const values = [...currentCounts].map(([term, count]) => ({
-    term,
-    count,
-    delta: count / currentTotal * 100 - (previousCounts.get(term) || 0) / previousTotal * 100,
-  })).filter(item => item.count >= 20)
-  return {
-    rising: [...values].filter(item => item.delta > 0)
-      .sort((left, right) => right.delta - left.delta || right.count - left.count).slice(0, 20),
-    falling: [...values].filter(item => item.delta < 0)
-      .sort((left, right) => left.delta - right.delta || right.count - left.count).slice(0, 20),
-  }
-})
+const contentMomentum = computed(() => momentumRankings(
+  countRows.value.filter(row => index.value?.terms?.[row[1]]?.ranked !== false),
+  index.value?.period_totals || {}, analysisEndPeriod.value,
+))
 
 const contentEvolutionColumns = computed<RankedColumn[]>(() => [
   {
@@ -357,19 +341,19 @@ const contentEvolutionColumns = computed<RankedColumn[]>(() => [
   },
   {
     key: "rising", title: "上升关键词", items: contentMomentum.value.rising.map(item => ({
-      key: item.term, label: item.term, value: `+${item.delta.toFixed(2)}pp`, action: `term:${item.term}`,
+      key: item.key, label: item.key, value: `+${item.delta.toFixed(2)}pp`, action: `term:${item.key}`,
     })),
   },
   {
     key: "falling", title: "下降关键词", items: contentMomentum.value.falling.map(item => ({
-      key: item.term, label: item.term, value: `${item.delta.toFixed(2)}pp`, action: `term:${item.term}`,
+      key: item.key, label: item.key, value: `${item.delta.toFixed(2)}pp`, action: `term:${item.key}`,
     })),
   },
 ])
 
 const contentStageHotspots = computed(() => stageHotspotsForRange(
   stageHotspotRows.value[props.grain],
-  displayPeriods.value,
+  props.grain === "year" ? fullYears.value : displayPeriods.value,
 ))
 
 const rankings = computed(() => {
@@ -434,7 +418,9 @@ function buildDetailSeries(term: string, rawDetail: any): HotspotItem[] {
   const annualSource = new Map(annualRowsForDetail(rawDetail).map(item => [item.period, item]))
   return displayPeriods.value.map(period => {
     const values = termRows.filter((item: HotspotItem) => item.period.startsWith(period))
-    const annual = annualSource.get(period)
+    const window = windows.value.find(w => w.year === period)
+    const annual = window?.partial
+      ? (window.start === window.end ? values[0] : undefined) : annualSource.get(period)
     const count = values.reduce((sum, item) => sum + item.count, 0)
     const total = contentPeriodTotals.value.get(period) || 0
     return {
@@ -453,6 +439,10 @@ function buildDetailSeries(term: string, rawDetail: any): HotspotItem[] {
 
 const detailSeries = computed(() => buildDetailSeries(props.selectedTerm, detail.value))
 
+const partialLastYear = computed(() => {
+  const last = windows.value[windows.value.length - 1]
+  return props.grain === "year" && last?.partial && last.start !== last.end ? last : null
+})
 const detailStats = computed(() => {
   const active = detailSeries.value.filter(item => item.count > 0)
   const total = active.reduce((sum, item) => sum + item.count, 0)
@@ -679,7 +669,7 @@ async function renderHeatmap() {
   const max = Math.max(1, ...chartRows.map(item => Number(item[2])))
   const data = chartRows.map(item => ({
     value: item,
-    label: { color: item[2] > max * 0.55 ? "#ffffff" : "#1d2939" },
+    label: { color: heatmapText(item[2], max) },
   }))
   hoveredHeatmapTerm = ""
   heatmapChart.off("mouseover")
@@ -692,6 +682,10 @@ async function renderHeatmap() {
       formatter: (params: any) => {
         const item = heatmapValue(params)
         const authorLabel = "发帖用户"
+        const window = windows.value.find(w => w.year === displayPeriods.value[item[0]])
+        if (props.grain === "year" && window?.partial && window.start !== window.end) {
+          return `<strong>${window.start} 至 ${window.end} · ${escapeHtml(item[3])}</strong><br>相关帖子：${formatNumber(item[4])} · 排名 #${item[10]}<br>同期占比：${Number(item[8]).toFixed(2)}%`
+        }
         const contentRank = item[10] ? `#${formatNumber(item[10])}` : "未入榜"
         return `<strong>${escapeHtml(displayPeriods.value[item[0]])} · ${escapeHtml(item[3])}</strong><br>相关帖子：${formatNumber(item[4])} · 排名 ${contentRank}<br>同期占比：${Number(item[8]).toFixed(2)}%<br>${authorLabel}：${formatNumber(item[5])}<br>节点：${formatNumber(item[6])}<br>相对热度：${item[7] > 0 ? "+" : ""}${Number(item[7]).toFixed(2)}`
       },
@@ -716,7 +710,7 @@ async function renderHeatmap() {
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
       emphasis: {
-        itemStyle: { color: "#d94841", borderColor: "#ffffff", borderWidth: 1 },
+        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
         label: { color: "#ffffff", fontWeight: 700 },
       },
     }],
@@ -1295,7 +1289,7 @@ onBeforeUnmount(() => {
 
       <article v-else-if="selectedTerm" id="content-term-detail" class="analysis-block full topic-detail-block content-term-detail">
         <header class="block-header-with-control">
-          <div><h2>标题关键词详情：{{ selectedTerm }}</h2><p>规模与趋势按所选时间范围统计。</p></div>
+          <div><h2>标题关键词详情：{{ selectedTerm }}</h2></div>
           <SearchSelect v-model="selectedTermModel" class="topic-detail-select" label="选择标题关键词" icon="tag" hide-label :options="searchOptions" />
         </header>
         <div v-if="detailLoading" class="loading compact-loading"><span class="loading-spinner"></span></div>
@@ -1304,11 +1298,12 @@ onBeforeUnmount(() => {
             <article class="metric"><span>相关帖子</span><strong>{{ formatNumber(detailStats.total) }}</strong><em>{{ detailMatchLabel }}</em></article>
             <article class="metric"><span>帖子占比</span><strong>{{ formatPostShare(detailStats.share) }}</strong><em>占纳入标题分析的帖子</em></article>
             <article class="metric"><span>活跃峰值</span><strong class="metric-date">{{ detailStats.peak }}</strong><em>相关帖子最多</em></article>
-            <article class="metric"><span>期末排名</span><strong>{{ detailStats.contentRank ? `#${formatNumber(detailStats.contentRank)}` : '未入榜' }}</strong><em>结束{{ grain === 'month' ? '月份' : '年份' }}关键词排名</em></article>
+            <article v-if="partialLastYear" class="metric"><span>期末帖子</span><strong>{{ formatNumber(detailSeries[detailSeries.length - 1]?.count || 0) }}</strong><em>{{ partialLastYear.start }} 至 {{ partialLastYear.end }}</em></article>
+            <article v-else class="metric"><span>期末排名</span><strong>{{ detailStats.contentRank ? `#${formatNumber(detailStats.contentRank)}` : '未入榜' }}</strong><em>结束{{ grain === 'month' ? '月份' : '年份' }}关键词排名</em></article>
           </div>
           <section class="topic-detail-trend">
             <DetailTrendHeader :model-value="trendMetric" :title="selectedTerm" @update:model-value="emit('update:trendMetric', $event)">
-              占比为标题命中该词的帖子数除以同期有标题的有效帖子数，推广节点除外。点击主关键词的圆点可查看该期代表帖子。
+              占比以同期有标题的有效帖子为基数，排除推广节点。
               <template #comparison><ComparisonSelect v-model="comparedTermsModel" label="对比关键词" :options="comparisonOptions" :exclude="[selectedTerm]" :suggested-values="comparisonSuggestedValues" :loading="comparisonLoading" /></template>
             </DetailTrendHeader>
             <p v-if="comparisonError" class="comparison-error">{{ comparisonError }}</p>

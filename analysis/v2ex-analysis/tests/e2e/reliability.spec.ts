@@ -66,6 +66,14 @@ for (const [view, period, failedPeriod] of [
     })
     await page.goto(`/?tab=overview&overview=${view}&period=${period}`)
     const retry = page.getByRole("button", { name: "刷新", exact: true })
+    if (failedPeriod !== period) {
+      await expect(page.locator(".monthly-metrics")).toBeVisible()
+      const authors = page.locator(".monthly-metrics .metric").filter({ hasText: "发帖用户" })
+      await expect(authors).toContainText("同比")
+      expect(requests).toBe(0)
+      await expect(retry).toHaveCount(0)
+      return
+    }
     await expect(retry).toBeVisible()
     const before = requests
     await retry.click()

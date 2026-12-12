@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
 
     <article v-if="slide" class="deck-stage" :data-kind="slide.type" :data-slide="slide.id" aria-labelledby="deck-title">
       <header class="deck-heading">
-        <div class="deck-eyebrow"><span>{{ slide.eyebrow }}</span></div>
+        <div v-if="slide.type !== 'cover'" class="deck-eyebrow">{{ slide.eyebrow }}</div>
         <h2 id="deck-title" :class="{ 'deck-brand': slide.type === 'cover' }"><img v-if="slide.type === 'cover'" src="/favicon.svg" alt="" />{{ slide.title }}</h2>
         <p>{{ slide.summary }}</p>
       </header>
@@ -228,7 +228,9 @@ onBeforeUnmount(() => {
           <div v-else-if="slide.type === 'explore' || slide.type === 'summary'" class="deck-explore">
             <ol class="deck-takeaways">
               <li v-for="item in slide.takeaways" :key="item.number">
-                <span class="deck-takeaway-number">{{ item.number }}</span><h3>{{ item.title }}</h3><p>{{ item.text }}</p>
+                <strong v-if="slide.type === 'summary' && item.value">{{ item.value }}</strong>
+                <span v-else class="deck-takeaway-number">{{ item.number }}</span>
+                <h3>{{ item.title }}</h3><p>{{ item.text }}</p>
                 <a v-if="slide.type === 'explore'" :href="item.href">{{ item.link }}<ArrowRight :size="16" /></a>
               </li>
             </ol>

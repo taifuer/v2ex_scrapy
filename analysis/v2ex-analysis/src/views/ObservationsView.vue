@@ -1,17 +1,16 @@
 <script setup lang="ts">
 defineProps<{ observations: any }>()
-function displayIndex(index: string | number) { return Number(index) + 1 }
 </script>
 
 <template>
   <section class="view-section observations-view">
     <div class="observation-brief">
-      <div class="observation-kicker">离线数据解读 · {{ observations.metadata.analysis_start }} 至 {{ observations.metadata.analysis_end }}</div>
       <h2>{{ observations.headline.title }}</h2>
+      <div class="observation-range">{{ observations.metadata.analysis_start }} 至 {{ observations.metadata.analysis_end }}</div>
       <p>{{ observations.headline.summary }}</p>
       <div class="observation-headline-metrics">
         <div v-for="metric in observations.headline.metrics" :key="metric.label">
-          <strong>{{ metric.value }}</strong><span>{{ metric.label }}</span>
+          <span>{{ metric.label }}</span><strong>{{ metric.value }}</strong>
         </div>
       </div>
     </div>
@@ -19,16 +18,13 @@ function displayIndex(index: string | number) { return Number(index) + 1 }
     <div class="observation-grid">
       <article v-for="(item, index) in observations.observations" :key="item.id" class="observation-item">
         <header>
-          <div class="observation-index">{{ String(displayIndex(index)).padStart(2, "0") }}</div>
-          <div>
-            <div class="observation-meta"><span>{{ item.category }}</span><span>{{ item.evidence }}</span></div>
-            <h3>{{ item.title }}</h3>
-          </div>
+          <div class="observation-meta"><span class="observation-index">{{ String(Number(index) + 1).padStart(2, "0") }}</span>{{ item.category }}</div>
+          <h3>{{ item.title }}</h3>
         </header>
         <p class="observation-summary">{{ item.summary }}</p>
         <p class="observation-interpretation">{{ item.interpretation }}</p>
         <div class="observation-stats">
-          <div v-for="stat in item.stats" :key="stat.label"><strong>{{ stat.value }}</strong><span>{{ stat.label }}</span></div>
+          <div v-for="stat in item.stats" :key="stat.label"><span>{{ stat.label }}</span><strong>{{ stat.value }}</strong></div>
         </div>
         <footer>
           <div class="observation-links">
@@ -39,6 +35,5 @@ function displayIndex(index: string | number) { return Number(index) + 1 }
         </footer>
       </article>
     </div>
-
   </section>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from "vue"
+import MetricStrip from "../components/MetricStrip.vue"
 import ViewSectionNav from "../components/ViewSectionNav.vue"
 import { formatCommentContent, formatDateTime, formatNumber } from "../utils/format"
 import PageHeader from "../components/PageHeader.vue"
@@ -34,13 +35,13 @@ function displayIndex(index: number) { return index + 1 }
 <template>
   <section class="view-section">
     <PageHeader title="互动" description="比较不同时期发布的内容目前累计获得的点击、收藏、感谢与投票。" />
-    <div class="metric-grid five">
+    <MetricStrip class="five">
       <article class="metric"><span>点击</span><strong>{{ formatNumber(summary.clicks) }}</strong><em>帖子累计浏览量</em></article>
       <article class="metric"><span>收藏</span><strong>{{ formatNumber(summary.favorites) }}</strong><em>{{ formatNumber(summary.favoriteRate, 2) }}/千次点击</em></article>
       <article class="metric"><span>帖子感谢</span><strong>{{ formatNumber(summary.topicThanks) }}</strong><em>{{ formatNumber(summary.topicThankRate, 2) }}/千次回复</em></article>
       <article class="metric"><span>投票</span><strong>{{ formatNumber(summary.votes) }}</strong><em>{{ formatNumber(summary.voteRate, 1) }}/千帖子</em></article>
       <article class="metric"><span>评论感谢</span><strong>{{ formatNumber(summary.commentThanks) }}</strong><em>按评论发布时间统计</em></article>
-    </div>
+    </MetricStrip>
     <ViewSectionNav :items="[
       { id: 'engagement-trends', label: '互动趋势' },
       { id: 'engagement-posts', label: '热门帖子' },
