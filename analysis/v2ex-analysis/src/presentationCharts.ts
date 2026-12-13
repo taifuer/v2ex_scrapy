@@ -21,7 +21,7 @@ const palette = ["#316bd4", "#c66624", "#08796c", "#8053ad", "#bd466e", "#657482
 const namedColors: Record<string, string> = {
   "新增成员": overviewLaneColors[0], "帖子": overviewLaneColors[1], "评论": overviewLaneColors[2],
   "前五年": "#91a7bf", "后五年": "#2763c6", "jobs": "#8053ad", "create": "#08796c",
-  "AI": "#d94841", "ChatGPT": "#d77a36", "模型": "#8857aa",
+  "AI": "#d94841", "ChatGPT": "#d77a36", "GPT": "#c45a1d", "模型": "#8857aa",
   "DeepSeek": "#21877c", "Cursor": "#b2762d", "Claude Code": "#8857aa",
   "Claude": "#245cc1", "Gemini": "#8743b3", "Kimi": "#bd3c68", "Qwen": "#59697e", "GLM": "#968015",
   "Agent": "#316bd4", "大模型": "#bd5b28", "Codex": "#3678b5", "Python": "#3678b5", "Java": "#d77a36",

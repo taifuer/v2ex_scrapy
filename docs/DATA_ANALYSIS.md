@@ -138,6 +138,10 @@
 
 ### 观察
 
+数据演示按标题提及量比较 GPT、Claude、DeepSeek、Gemini、Kimi、Qwen 和 GLM 七个系列名称。每帖每个系列只计一次，型号归并规则见 [content_families.json](../analysis/content_families.json)。ChatGPT 独立统计，Claude Code、Codex 和 Cursor 在编程工具页对比。同期排名只使用两年都完整覆盖的相同月份；上年缺少对应月份时不展示排名变化。
+
+“重置”和 Codex、“封号”和 Claude、DeepSeek 和 Harness 的月度共现数在汇总标题关键词时逐帖计算。例如“封号”标题中提到 Claude 的比例以“封号”帖数为分母，反向占比则以 Claude 帖数为分母。首次从旧版数据升级需运行 `.venv/bin/python analysis/build_analytics.py --content-hotspots-only` 生成月度共现数据；之后仅更新演示文案可使用 `--observations-only`。
+
 观察页默认覆盖最近 120 个完整月份，前后各 60 个月用于结构比较，短期话题与标题关键词变化使用滚动 12 个月窗口。点评由构建脚本离线生成，每条结论保留关键数字、证据范围和对应看板链接。社区政策等外部背景必须附来源，并区分数据事实、结构解读和背景推断；同期变化不自动视为因果关系。
 
 ## 2026-08 观察快照

@@ -54,6 +54,47 @@ def validate_annual_keyword_rows(year: str, rows: list, completed_years: set[str
     require(bool(rows) == (year in completed_years), f"annual content rows do not match completed coverage: {year}")
 
 
+def validate_ai_presentation(presentation: dict, details: dict, months: list[str]):
+    series_names = {"GPT", "Claude", "DeepSeek", "Gemini", "Kimi", "Qwen", "GLM"}
+    pairs = {"重置": "Codex", "封号": "Claude", "DeepSeek": "Harness"}
+    counts = {
+        name: {row[0]: row[2] for row in details[name]["rows"]}
+        for name in series_names | pairs.keys() | set(pairs.values())
+    }
+    chart = presentation["charts"]["ai_topics"]
+    names = [row["name"] for row in chart["series"]]
+    require(len(names) == len(series_names) and set(names) == series_names, "unexpected AI series")
+    for series in chart["series"]:
+        name = series["name"]
+        require(series["values"] == [counts[name].get(p, 0) for p in chart["categories"]],
+                f"AI chart does not match deduplicated keyword counts: {name}")
+
+    slide = next(s for s in presentation["slides"] if s["id"] == "ai-topics")
+    year = months[-1][:4]
+    current = [p for p in months if p.startswith(year)]
+    previous = [f"{int(year) - 1}{p[4:]}" for p in current]
+    table = slide.get("comparison")
+    if set(previous) <= set(months):
+        expected = [{
+            "name": name,
+            "previous": sum(counts[name].get(p, 0) for p in previous),
+            "current": sum(counts[name].get(p, 0) for p in current),
+        } for name in names]
+        require(table == {"years": [previous[0][:4], year], "rows": expected},
+                "AI comparison must use the same months and series as the chart")
+    else:
+        require(not table, "AI comparison includes missing months")
+
+    for word, other in pairs.items():
+        monthly = details[word].get("related_months", {}).get(other)
+        total = dict(details[word]["related_terms"]).get(other)
+        require(isinstance(monthly, dict)
+                and (total is None or sum(monthly.values()) == total)
+                and all(type(n) is int and 0 < n <= min(counts[word].get(p, 0), counts[other].get(p, 0))
+                        for p, n in monthly.items()),
+                f"invalid monthly co-occurrence for {word} / {other}; rebuild content hotspots")
+
+
 def validate_stage_hotspots(
     payload: dict,
     entity: str,
@@ -1105,6 +1146,9 @@ def validate():
                 f"presentation raw series length mismatch: {chart_id}")
     monthly_posts = presentation_charts.get(slides[0].get("chart"), {})
     complete_periods = [row for row in periods if row["period"] <= metadata["default_end_period"]]
+    validate_ai_presentation(presentation, content_details, [
+        row["period"] for row in complete_periods if row["period"] not in metadata.get("incomplete_periods", [])
+    ])
     require(
         monthly_posts.get("kind") == "monthly_bars"
         and monthly_posts["categories"] == [row["period"] for row in complete_periods]

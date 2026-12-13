@@ -24,6 +24,7 @@
 .deck-eyebrow { margin-bottom: 6px; color: var(--accent); font-size: var(--font-label); font-weight: 600; }
 .deck-heading h2 { margin: 0; color: var(--ink); font-size: 28px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .deck-heading p { margin: 8px 0 0; color: #475467; font-size: 16px; line-height: 1.65; }
+.deck-stage[data-slide="ai-topics"] .deck-heading p { text-wrap: balance; }
 .deck-body { position: relative; flex: 1; min-height: 0; min-width: 0; container-type: size; }
 .deck-body-chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .deck-body-aside { grid-template-columns: minmax(0, 1fr) 290px; }
@@ -289,6 +290,7 @@
   .deck-body-caption .deck-chart-wrap, .deck-body-aside .deck-chart-wrap { height: clamp(240px, 30dvh, 280px); }
   .deck-body-caption .deck-support { gap: 12px; padding-top: 10px; }
   .deck-stage[data-kind="chart"] .deck-heading h2 { font-size: 21px; text-wrap: balance; }
+  .deck-stage[data-slide="ai-pairs"] .deck-distributions header { flex-direction: column; align-items: flex-start; }
   .deck-examples { gap: 12px; }
   .deck-examples a + a { padding-top: 12px; border-top: 1px solid var(--line); }
   .deck-stage[data-kind="cover"] .deck-metrics { gap: 6px; }

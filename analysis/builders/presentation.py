@@ -199,14 +199,24 @@ def _keyword_context(public_dir: Path, counts: dict, names: tuple[str, ...]) -> 
             continue
         if sum(nodes.values()) > total:
             continue
-        result[name] = {"total": total, "nodes": nodes, "related": detail.get("related_terms", [])}
+        related = detail.get("related_terms", [])
+        monthly = {}
+        # A sparse series is usable only when it reconciles to the full pair count.
+        for other, values in detail.get("related_months", {}).items():
+            if (isinstance(values, dict) and values
+                    and all(type(n) is int and 0 < n <= min(expected.get(p, 0), counts.get((p, other), 0))
+                            for p, n in values.items())
+                    and sum(values.values()) == dict(related).get(other)):
+                monthly[other] = values
+        result[name] = {"total": total, "nodes": nodes, "related": related, "monthly": monthly}
     return result
 
 
-def _ai_pairs(context: dict, charts: dict) -> dict:
+def _ai_pairs(context: dict, charts: dict, recent: list[str], label: str, totals: dict) -> dict:
     # Start from the two words, not the product names: each list uses its own title count.
     pairs = (("重置", "Codex", "reset_terms"), ("封号", "Claude", "ban_terms"))
     panels, summaries, rankings = [], [], {}
+    timing, reverse = [], []
     for word, product, key in pairs:
         detail = context.get(word)
         if not detail or len(detail["related"]) < 5:
@@ -218,6 +228,17 @@ def _ai_pairs(context: dict, charts: dict) -> dict:
                 or list(values) != sorted(values, reverse=True)):
             return {}
         hits = dict(top)[product]
+        monthly = detail["monthly"].get(product)
+        if monthly:
+            recent_hits = sum(monthly.get(p, 0) for p in recent)
+            when = "同期" if timing else f" {label}"
+            subject = f"同时提到 {product} 和“{word}”的 {hits:,} 篇帖子"
+            if recent_hits == hits:
+                timing.append(f"{subject}均发表于{when}。")
+            else:
+                timing.append(f"{subject}中，{recent_hits:,} 篇发表于{when}。")
+        if totals[product] >= hits:
+            reverse.append(f"提到 {product} 的标题中，{hits / totals[product]:.1%} 包含“{word}”")
         panels.append({"chart": key, "title": f"含“{word}”的 {detail['total']:,} 个标题",
                        "detail": f"{hits / detail['total']:.1%} 也提到 {product}"})
         if names[0] == product and values[0] > values[1]:
@@ -230,7 +251,11 @@ def _ai_pairs(context: dict, charts: dict) -> dict:
     for chart in rankings.values():
         chart["axis_max"] = ((peak + 49) // 50) * 50
     charts.update(rankings)
-    return {"panels": panels, "summary": "".join(summaries)}
+    return {
+        "panels": panels,
+        "summary": "".join(timing if len(timing) == len(pairs) else summaries),
+        "reverse": "；".join(reverse) + "。" if len(reverse) == len(pairs) else "",
+    }
 
 
 def _source_rows(source_db, query: str, params: list[int]) -> list[dict]:
@@ -638,7 +663,8 @@ def build_presentation(
         for name, key in overview_keys
     }
     ai_periods = [period for period in periods if period >= "2024-10"] or periods
-    model_names = ("ChatGPT", "Claude", "DeepSeek", "Gemini", "Kimi", "Qwen", "GLM")
+    # Monthly keyword rows already count each family once per title. Never sum its children.
+    model_names = ("GPT", "Claude", "DeepSeek", "Gemini", "Kimi", "Qwen", "GLM")
     model_order = sorted(model_names, key=lambda name: -annual_content[years[-1], name])
     gold_periods = [period for period in periods if period >= "2024-01"] or periods
     # Compare like months on one scale, retaining the raw counts for the tooltip.
@@ -813,9 +839,12 @@ def build_presentation(
     city_latest = sorted((name for name in city_order if annual_content[current_year, name]),
                          key=lambda name: (-annual_content[current_year, name], name))
     keyword_context = _keyword_context(
-        Path(public_dir), content_counts, (*city_names, "工程师", "Java", "Python", "重置", "封号"),
+        Path(public_dir), content_counts, (*city_names, "工程师", "Java", "Python", "重置", "封号", "DeepSeek"),
     )
-    ai_pairs = _ai_pairs(keyword_context, charts)
+    ai_pairs = _ai_pairs(
+        keyword_context, charts, year_periods[current_year], year_label(current_year),
+        {name: count(content_counts, name, periods) for name in ("Codex", "Claude")},
+    )
 
     def recruitment_share(name):
         item = keyword_context.get(name, {})
@@ -1002,11 +1031,11 @@ def build_presentation(
         node_summary += (f"{year_label(current_year)}，分享创造 {latest_nodes['create']:,} 帖，"
                          f"问与答 {latest_nodes['qna']:,} 帖，二手交易 {latest_nodes['all4all']:,} 帖。")
 
-    ai_title = "七个 AI 模型与产品的标题提及量"
-    ai_summary = "按月统计标题中提到各模型或产品名称的帖子数。"
+    ai_title = "七个 AI 系列名称的标题提及量"
+    ai_summary = "按月统计标题中提到各系列名称的帖子数。"
     model_comparison = None
     deepseek_peaks = []
-    for year in ("2025", "2026"):
+    for year in (previous_year, current_year):
         value, month = max(((content_counts[period, "DeepSeek"], period) for period in ai_periods
                             if period.startswith(year)), default=(0, ""))
         if value and month in ai_periods:
@@ -1021,18 +1050,24 @@ def build_presentation(
                  "current": annual_content[current_year, name]} for name in model_order]
         model_comparison = {"years": [previous_year, current_year], "rows": rows}
         leader = rows[0]
-        previous_order = sorted(rows, key=lambda row: -row["previous"])
         if leader["current"] > rows[1]["current"] and leader["previous"]:
-            prior_leaders = [item["name"] for item in previous_order if item["previous"] > leader["previous"]]
-            if len(prior_leaders) == 2:
-                ai_title = f"{leader['name']} 超过 {' 和 '.join(prior_leaders)}"
-            ai_summary = (f"{year_label(current_year)}，{leader['name']} 的标题提及量居首，"
-                          f"共 {leader['current']:,} 帖，上年同期为 {leader['previous']:,} 帖。")
+            prior_rank = 1 + sum(row["previous"] > leader["previous"] for row in rows)
+            tied = any(row["previous"] == leader["previous"] for row in rows[1:])
+            if prior_rank > 1 and not tied:
+                ai_title = f"{leader['name']} 的标题提及量从上年同期第 {prior_rank} 位升至首位"
+            runner_up = rows[1]
+            if runner_up["current"] > rows[2]["current"]:
+                gap = leader["current"] - runner_up["current"]
+                ai_summary = f"{year_label(current_year)}，{leader['name']} 领先第二名 {runner_up['name']} {gap:,} 帖。"
+            else:
+                ai_summary = f"{year_label(current_year)}，有 {leader['current']:,} 篇帖子提到 {leader['name']}。"
             deepseek_total = annual_content[current_year, "DeepSeek"]
             if deepseek_total and len(year_periods[current_year]) > 1:
                 hits, month = max((content_counts[p, "DeepSeek"], p) for p in year_periods[current_year])
-                ai_summary += (f"DeepSeek 的 {deepseek_total:,} 帖中，{hits:,} 帖集中在 {int(month[5:])} 月，"
-                               f"占 {hits / deepseek_total:.1%}。")
+                harness = keyword_context.get("DeepSeek", {}).get("monthly", {}).get("Harness", {}).get(month)
+                ai_summary += (f"提到 DeepSeek 的 {deepseek_total:,} 篇帖子中，"
+                               f"{hits:,} 篇发表于 {int(month[5:])} 月（{hits / deepseek_total:.1%}）")
+                ai_summary += f"，其中 {harness:,} 篇也提到 Harness。" if harness else "。"
 
     city_title = "五座城市的标题提及量与招聘帖占比"
     if city_order and city_latest and city_order[0] != city_latest[0]:
@@ -1065,7 +1100,7 @@ def build_presentation(
     if all(item["count"] and item["period"] in ai_periods for item in tool_peaks):
         tool_dates = [item["period"] for item in tool_peaks]
         if tool_dates[0] < tool_dates[1] < tool_dates[2]:
-            ai_tool_title = "从 Cursor 到 Claude Code，再到 Codex"
+            ai_tool_title = "Cursor、Claude Code 和 Codex 的讨论高峰依次出现"
             peak_labels = [f"{name} {item['count']:,} 帖（{item['period']}）"
                            for name, item in zip(("Cursor", "Claude Code", "Codex"), tool_peaks)]
             practice_summary = "单月峰值：" + "、".join(peak_labels) + "。"
@@ -1137,8 +1172,9 @@ def build_presentation(
               "从 2014 年的 iOS 和 Android，到生成式 AI 兴起后的 ChatGPT、DeepSeek 与 Codex。数字表示每万篇帖子中提到该词的标题数。",
               "各阶段选取四个代表词，同一标题对每个关键词只计一次。横条使用统一比例。",
               milestones=milestones, findings=language_findings),
-        slide("ai-topics", "chart", "技术与创造", "AI 模型与产品", ai_title, ai_summary,
-              f"{_window(ai_periods)}。每个系列按标题去重。Claude 包含 Opus、Sonnet 和 Mythos，Claude Code 单独统计。",
+        slide("ai-topics", "chart", "技术与创造", "AI 系列名称", ai_title, ai_summary,
+              f"{_window(ai_periods)}。每帖每个系列计一次。GPT 含 GPT-4、GPT-4o、GPT-5 等，"
+              "Claude 含 Opus、Sonnet 和 Mythos。ChatGPT、Claude Code 单独统计。",
               chart="ai_topics", comparison=model_comparison, post_layout="strip",
               posts=excerpt_posts(1228376, 1234521, 1256081)),
         slide("ai-tools", "chart", "技术与创造", "编程工具", ai_tool_title,
@@ -1251,7 +1287,7 @@ def build_presentation(
     if ai_pairs:
         slides.insert(order.index("ai-tools") + 1, slide(
             "ai-pairs", "facts", "技术与创造", "标题关键词搭配", "“重置”与 Codex，“封号”与 Claude",
-            ai_pairs["summary"], f"{_window(periods)}。按同一标题中的共现次数取前五。Claude 包含 Opus、Sonnet 和 Mythos，Claude Code 单独统计。",
+            ai_pairs["summary"], f"{_window(periods)}。按标题共现次数取前五。{ai_pairs['reverse']}Claude Code 单独统计。",
             panels=ai_pairs["panels"], post_layout="strip", posts=excerpt_posts(1230673, 1256017),
         ))
     return {

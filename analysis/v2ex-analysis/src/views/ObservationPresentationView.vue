@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
             <span v-for="item in milestones" :key="item.category">{{ item.label }}</span>
           </div>
           <div class="deck-chart-canvas" data-deck-chart role="img" :aria-label="slide.title"></div>
-          <table v-if="slide.comparison" class="deck-model-table" aria-label="模型与产品同期标题提及量">
+          <table v-if="slide.comparison" class="deck-model-table" aria-label="AI 系列名称同期标题提及量">
             <thead><tr>
               <th scope="col">同期帖数</th>
               <th v-for="year in slide.comparison.years" :key="year" scope="col">{{ year }} 年</th>

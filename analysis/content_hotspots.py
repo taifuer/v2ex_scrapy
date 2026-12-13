@@ -45,6 +45,8 @@ DETAIL_ENTITY_LOW_VOLUME_MIN_COUNT = 10
 DETAIL_ENTITY_LOW_VOLUME_MIN_AUTHORS = 8
 DETAIL_ENTITY_LOW_VOLUME_MIN_NODES = 3
 EXCLUDED_NODES = frozenset({"promotions"})
+# Only these presentation pairs need monthly counts in addition to all-time rankings.
+MONTHLY_RELATED_TERMS = {"重置": "Codex", "封号": "Claude", "DeepSeek": "Harness"}
 TOKEN_CACHE_SCHEMA_VERSION = 7
 # Keep the previous production model's approximate frequency scale. jieba adds
 # each add_word frequency to its global denominator, even for duplicate words.
@@ -1258,6 +1260,7 @@ def build_content_hotspots(
     topic_counts: dict[str, Counter] = defaultdict(Counter)
     post_heaps: dict[tuple[str, str], list] = defaultdict(list)
     candidate_related_counts: dict[str, Counter] = defaultdict(Counter)
+    related_months = {term: Counter() for term in MONTHLY_RELATED_TERMS}
     monthly_post_heaps: dict[tuple[str, str], list] = defaultdict(list)
     rows = source.execute(
         """
@@ -1304,6 +1307,8 @@ def build_content_hotspots(
             candidate_related_counts[term].update(
                 tokens - family_peers.get(term, {term})
             )
+            if term in related_months and MONTHLY_RELATED_TERMS[term] in tokens:
+                related_months[term][period] += 1
             _push_top(
                 monthly_post_heaps[(term, period)],
                 (score, row["id"]),
@@ -1553,6 +1558,10 @@ def build_content_hotspots(
             "authors": author_counts[term].most_common(20),
             "posts": posts,
         }
+        if term in related_months and MONTHLY_RELATED_TERMS[term] in final_terms:
+            details["related_months"] = {
+                MONTHLY_RELATED_TERMS[term]: dict(sorted(related_months[term].items()))
+            }
         if term in content_families:
             details["family_members"] = list(content_families[term])
         elif term in member_families:

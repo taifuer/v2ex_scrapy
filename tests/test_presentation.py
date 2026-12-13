@@ -331,6 +331,29 @@ class PresentationTest(unittest.TestCase):
         self.assertEqual(left["axis_max"], right["axis_max"])
         self.assertGreaterEqual(left["axis_max"], 10)
 
+    def test_title_pairs_use_verified_months_and_distinct_reverse_denominators(self):
+        rows = [["2025-01", "重置", 10], ["2026-08", "重置", 20]]
+        self.content_rows.extend([*rows, ["2026-08", "封号", 20], ["2026-08", "Codex", 10],
+                                  ["2026-08", "Claude", 20], ["2026-09", "Claude", 999]])
+        self.write_pair_details(rows)
+        path = self.public_dir / "dynamic-content-term-details-08.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["details"]["封号"]["related_months"] = {"Claude": {"2026-08": 9}}
+
+        def with_reset_months(values):
+            data["details"]["重置"]["related_months"] = {"Codex": values}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return next(s for s in self.build()["slides"] if s["id"] == "ai-pairs")
+
+        slide = with_reset_months({"2026-08": 10})
+        self.assertIn("10 篇帖子均发表于 2026 年 1-8 月", slide["summary"])
+        self.assertIn("提到 Claude 的标题中，45.0% 包含“封号”", slide["note"])
+        self.assertIn("提到 Codex 的标题中，2.5% 包含“重置”", slide["note"])
+        self.assertIn("8 篇发表于", with_reset_months({"2025-01": 2, "2026-08": 8})["summary"])
+        for values in ({"2026-08": 9}, {"2025-01": 10}, {"2026-09": 10}, {"2026-08": -1}):
+            with self.subTest(values=values):
+                self.assertNotIn("发表于", with_reset_months(values)["summary"])
+
     def test_title_pairs_reject_partial_mismatched_or_invalid_aggregates(self):
         rows = [["2026-08", "重置", 20]]
         self.content_rows.extend([*rows, ["2026-08", "封号", 20]])
@@ -434,28 +457,67 @@ class PresentationTest(unittest.TestCase):
         response = result["slides"][SLIDE_IDS.index("rhythm")]["response"]
         self.assertEqual([row["share"] for row in response], [60, 20, 0, 20])
 
-    def test_ai_comparison_keeps_named_products_and_matches_calendar_months(self):
+    def test_ai_comparison_uses_family_counts_and_matches_calendar_months(self):
         self.content_rows.extend([
             ["2025-02", "DeepSeek", 40], ["2026-06", "DeepSeek", 60],
             ["2025-02", "大模型", 300], ["2026-02", "智能体", 300],
             ["2026-07", "Agent", 480], ["2026-07", "Claude Code", 200],
-            ["2025-12", "ChatGPT", 300], ["2026-09", "DeepSeek", 999],
+            ["2025-12", "GPT", 300], ["2026-09", "GPT", 999],
+            ["2025-01", "GPT", 16], ["2026-03", "GPT", 90],
+            ["2026-03", "ChatGPT", 500], ["2026-03", "GPT-5", 82], ["2026-03", "Opus", 70],
             ["2025-01", "Claude", 8], ["2026-03", "Claude", 100],
         ])
         result = self.build()
         slide = result["slides"][SLIDE_IDS.index("ai-topics")]
-        self.assertIn("Claude 超过 DeepSeek 和 ChatGPT", slide["title"])
+        self.assertIn("Claude 的标题提及量从上年同期第 3 位升至首位", slide["title"])
+        self.assertIn("Claude 领先第二名 GPT 10 帖", slide["summary"])
         chart = result["charts"]["ai_topics"]
         names = [row["name"] for row in chart["series"]]
-        self.assertEqual(set(names), {"DeepSeek", "ChatGPT", "Claude", "Gemini", "GLM", "Kimi", "Qwen"})
+        self.assertEqual(set(names), {"DeepSeek", "GPT", "Claude", "Gemini", "GLM", "Kimi", "Qwen"})
+        march = chart["categories"].index("2026-03")
+        self.assertEqual(chart["series"][names.index("GPT")]["values"][march], 90)
         self.assertEqual([row["category"] for row in chart["annotations"]], ["2025-02", "2026-06"])
         comparison = slide["comparison"]
         self.assertEqual(comparison["years"], ["2025", "2026"])
         self.assertEqual([row["name"] for row in comparison["rows"]], names)
         self.assertEqual(comparison["rows"][0], {"name": "Claude", "previous": 8, "current": 100})
-        self.assertEqual(comparison["rows"][2]["previous"], 16)
+        self.assertEqual(comparison["rows"][1], {"name": "GPT", "previous": 16, "current": 90})
         self.overview["metadata"]["incomplete_periods"].append("2025-03")
         self.assertIsNone(self.build()["slides"][SLIDE_IDS.index("ai-topics")]["comparison"])
+
+    def test_ai_headline_requires_an_unambiguous_change_in_rank(self):
+        self.content_rows.extend([
+            ["2025-01", "Claude", 30], ["2025-01", "GPT", 45],
+            ["2026-01", "Claude", 60], ["2026-01", "GPT", 50],
+        ])
+
+        def headline():
+            return self.build()["slides"][SLIDE_IDS.index("ai-topics")]["title"]
+
+        self.assertIn("第 2 位升至首位", headline())
+        self.content_rows.append(["2025-01", "Gemini", 30])
+        self.assertNotIn("升至", headline())
+        self.content_rows[-1] = ["2026-01", "Gemini", 60]
+        self.assertNotIn("升至", headline())
+
+    def test_deepseek_context_only_counts_harness_in_the_peak_month(self):
+        self.content_rows.extend([
+            ["2025-01", "GPT", 5], ["2026-01", "GPT", 100],
+            ["2026-02", "Harness", 3], ["2026-06", "Harness", 10],
+        ])
+        for row in self.content_rows:
+            if row[:2] == ["2026-06", "DeepSeek"]:
+                row[2] = 25
+        path, details = self.write_keyword_context(("DeepSeek",))
+        details["DeepSeek"]["related_terms"] = [["Harness", 10]]
+        details["DeepSeek"]["related_months"] = {"Harness": {"2026-02": 2, "2026-06": 8}}
+        path.write_text(json.dumps({"details": details}), encoding="utf-8")
+        summary = self.build()["slides"][SLIDE_IDS.index("ai-topics")]["summary"]
+        self.assertIn("25 篇发表于 6 月", summary)
+        self.assertIn("其中 8 篇也提到 Harness", summary)
+        details["DeepSeek"]["related_months"]["Harness"] = {"2026-02": 3, "2026-06": 7}
+        path.write_text(json.dumps({"details": details}), encoding="utf-8")
+        self.assertNotIn("Harness", self.build()["slides"][SLIDE_IDS.index("ai-topics")]["summary"])
 
     def test_gold_story_requires_the_three_verified_posts(self):
         for topic_id in (1127383, 1127580, 1189172):
