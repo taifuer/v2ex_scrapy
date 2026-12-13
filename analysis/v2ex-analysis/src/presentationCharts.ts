@@ -135,10 +135,10 @@ function markLines(spec: PresentationChartSpec, compact: boolean) {
   }
 }
 
-function highlightedValues(spec: PresentationChartSpec, item: PresentationChartSpec["series"][number], color: string) {
+function highlightedValues(spec: PresentationChartSpec, item: PresentationChartSpec["series"][number], color: string, showLabel = true) {
   return item.values.map((value, index) => spec.categories[index] === item.highlight?.category ? {
     value, symbol: "circle", symbolSize: 7,
-    label: { show: true, formatter: item.highlight.label, position: "top",
+    label: { show: showLabel, formatter: item.highlight.label, position: "top",
       align: index < item.values.length * .25 ? "left" : index >= item.values.length * .75 ? "right" : "center",
       color, fontSize: 12, backgroundColor: "#fff", padding: [4, 6], distance: 8 },
   } : spec.partial?.includes(spec.categories[index]) ? { value, symbol: "emptyCircle", symbolSize: 6 } : value)
@@ -209,7 +209,14 @@ function smallMultipleOptions(chart: DashboardChart, spec: PresentationChartSpec
   const width = chart.getWidth()
   const fontSize = width >= 1000 && chart.getHeight() >= 480 ? 14 : 12
   const colors = seriesColors(spec)
-  const step = (chart.getHeight() - 34) / spec.series.length
+  const height = chart.getHeight()
+  const count = spec.series.length
+  // Reserve a heading above every plot and a separate gutter below each zero tick.
+  const heading = fontSize + 18
+  const gutter = Math.min(38, Math.max(18, Math.round(height * .055)))
+  const plotHeight = (height - fontSize - 20 - count * heading - (count - 1) * gutter) / count
+  const step = plotHeight + heading + gutter
+  const barMax = bars ? Math.ceil(Math.max(...spec.series.flatMap(row => row.values))) : undefined
   return {
     axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
@@ -220,10 +227,30 @@ function smallMultipleOptions(chart: DashboardChart, spec: PresentationChartSpec
         return `<strong>${escapeHtml(item.axisValue)}</strong><div style="margin-top:8px">${spec.series.map((series, index) => `<div style="display:flex;gap:24px;justify-content:space-between;margin:5px 0;color:${colors[index]}"><span>${escapeHtml(series.name)}</span><strong>${bars ? displayValue(series.values[item.dataIndex], "%") : formatNumber(series.values[item.dataIndex]) + "/月"}</strong></div>`).join("")}</div>`
       },
     },
-    grid: spec.series.map((_, index) => ({ left: width < 600 ? 54 : 70, right: 28, top: 26 + index * step, height: step - 44 })),
+    grid: spec.series.map((_, index) => ({
+      left: width < 600 ? 46 : 70, right: width < 600 ? 20 : 28,
+      top: heading + index * step, height: plotHeight,
+    })),
     xAxis: spec.series.map((_, index) => ({ ...categoryAxis(spec.categories, width - 120, bars, fontSize), gridIndex: index, axisLabel: index === spec.series.length - 1 ? categoryAxis(spec.categories, width - 120, bars, fontSize).axisLabel : { show: false } })),
-    yAxis: spec.series.map((item, index) => ({ ...valueAxis(bars ? item.name + "占比" : `${item.name} / 月`, bars ? "%" : "", fontSize), ...(bars ? { max: Math.ceil(Math.max(...spec.series.flatMap(row => row.values))) } : {}), splitNumber: 2, gridIndex: index, nameTextStyle: { align: "left", fontSize, color: colors[index], fontWeight: 600 } })),
-    series: spec.series.map((item, index) => ({ name: item.name, type: bars ? "bar" : "line", barMaxWidth: 26, xAxisIndex: index, yAxisIndex: index, data: bars ? item.values : highlightedValues(spec, item, colors[index]), showSymbol: true, symbolSize: 0, lineStyle: { color: colors[index], width: 2.7 }, itemStyle: { color: colors[index] }, areaStyle: { color: colors[index], opacity: .06 } })),
+    yAxis: spec.series.map((item, index) => {
+      const peak = !bars && item.highlight ? `   {peak|峰值 ${item.highlight.label}}` : ""
+      const axis = valueAxis(bars ? item.name + "占比" : `月均${item.name}${peak}`, bars ? "%" : "", fontSize)
+      return {
+        ...axis,
+        max: barMax, splitNumber: 2, gridIndex: index, nameGap: 13,
+        nameTextStyle: {
+          align: "left", fontSize, color: colors[index], fontWeight: 600,
+          rich: { peak: { fontSize: 12, fontWeight: 400, color: chartTheme.axis } },
+        },
+        axisLabel: { ...axis.axisLabel, hideOverlap: true },
+      }
+    }),
+    series: spec.series.map((item, index) => ({
+      name: item.name, type: bars ? "bar" : "line", barMaxWidth: 26, xAxisIndex: index, yAxisIndex: index,
+      data: bars ? item.values : highlightedValues(spec, item, colors[index], false), showSymbol: true, symbolSize: 0,
+      lineStyle: { color: colors[index], width: 2.7 }, itemStyle: { color: colors[index] },
+      areaStyle: { color: colors[index], opacity: .06 },
+    })),
   }
 }
 

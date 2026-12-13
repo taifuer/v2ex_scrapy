@@ -15,6 +15,9 @@ from .rankings import percent_change
 from .topics import matches_topic_group, matching_group_topics
 
 
+_RANKING_LIMIT = 5
+
+
 # Excerpts are emitted only when the locally stored body still contains them.
 _POST_CASES = {
     1233409: (
@@ -43,10 +46,6 @@ _POST_CASES = {
         "月供变化", "利率调整被记录为每月少付 1000 元。",
         "25 号转完浮动调成 4.2 ，月省 1000",
     ),
-    931949: (
-        "课程清单", "把分散的视频课程整理成清单，省下后来者寻找与筛选的时间。",
-        "我自己在日常会整理、收藏一些比较有质量的课程",
-    ),
     1030463: (
         "办事记录", "把一次开户经历写成流程与注意事项，留下可供查阅的经验。",
         "开了 6 张卡，一天内开了 5 张",
@@ -54,14 +53,6 @@ _POST_CASES = {
     1031215: (
         "租房指南", "从宽带到暴雨等居住细节，一份指南记录了租房时容易遗漏的问题。",
         "我想在深圳租到一个能痛快上网的房子。",
-    ),
-    473163: (
-        "公共资料整理", "从公示资料收集到 CSV 整理和可视化，作者把调查过程与数据一起公开。",
-        "单单是去检索，下载的过程，就足足花了 7 个多小时。",
-    ),
-    1102126: (
-        "创作过程", "不只展示成品，也把开发取舍、发行过程与踩过的坑留给后来者。",
-        "我将按时间线索将整个游戏制作和发行过程展现出来",
     ),
 }
 
@@ -71,10 +62,6 @@ _POST_EVIDENCE = {
     1233409: (
         "与其这样，宁可不要这种随机派糖，换周额度增加多一点点。",
     ),
-    931949: (
-        "南京大学《软件分析》课程 2020\n手写一个 RISC-V 编译器！初学者友好的实战课程\n"
-        "南京大学软件学院编译原理课程",
-    ),
     1030463: (
         "我每家分行都提前在 Google 地图上标记收藏了地点，预估了银行之间的线路，"
         "在 Notes 上记录了分行名称、地址、预约时间，提前做好了规划。",
@@ -82,13 +69,6 @@ _POST_EVIDENCE = {
     1031215: (
         "找公寓管理人员和本地的宽带装维人员确认能否自己拉宽带，以及实地看有没有光纤盒。",
         "对于房门是否隔音，我推荐放音频实测：1.iOS 默认闹钟「雷达」 2.人声。",
-    ),
-    473163: (
-        "由于不是专业的医药人士，所以统一把数据整理成以下的 csv 格式\n"
-        "通用名,来源,生产企业,申报企业,省,中标年份",
-    ),
-    1102126: (
-        "所以我干脆把整个小说系统在游戏里给去掉了, 去掉之后浑身舒坦, 游戏研发进度飞速发展.",
     ),
 }
 
@@ -335,15 +315,10 @@ def _load_posts(source_db, periods: set[str], groups: dict) -> dict[int, dict]:
     return posts
 
 
-def _ranking_posts(rows, metric, cases):
+def _ranking_posts(rows, metric):
     label = "收藏" if metric == "favorite_count" else "感谢"
-    notes = {
-        1172433: "一份成人向站点收藏清单。",
-        893469: "把技术视频创作者整理成推荐清单，与课程清单一起出现在收藏榜前列。",
-        1145279: "一篇记录陪玩、搭子与地陪体验的长帖。",
-    }
     result = []
-    for row in rows[:3]:
+    for row in rows[:_RANKING_LIMIT]:
         date = datetime.fromtimestamp(row["create_at"], LOCAL_TIMEZONE).strftime("%Y-%m-%d") if row.get("create_at") else row.get("period", "")
         post = {
             "id": row["id"], "title": row.get("title", f"帖子 #{row['id']}"),
@@ -351,9 +326,7 @@ def _ranking_posts(rows, metric, cases):
             "clicks": _known(row.get("clicks")), "favorites": _known(row.get("favorite_count")),
             "thanks": _known(row.get("thank_count")), "replies": _known(row.get("reply_count")),
             "url": f"https://www.v2ex.com/t/{row['id']}",
-            "note": notes.get(row["id"], ""),
-            **{key: value for key, value in cases.get(row["id"], {}).items() if key in ("note", "excerpt", "evidence")},
-            "badge": f"{label}第 {len(result) + 1} 名", "selection": f"{label} Top 3",
+            "badge": f"{label}第 {len(result) + 1} 名", "selection": f"{label} Top {_RANKING_LIMIT}",
             "rank": len(result) + 1, "ranking_metric": "favorites" if metric == "favorite_count" else "thanks",
         }
         post[post["ranking_metric"]] = _known(row.get(metric, row.get("value")))
@@ -375,35 +348,17 @@ def _ranked_comments(rows, periods, limit):
     return candidates
 
 
-def _ranking_comments(source_db, rows, periods):
-    candidates = _ranked_comments(rows, periods, 3)
-    if not candidates:
-        return []
-    ids = [row["id"] for row in candidates]
-    source = {row["id"]: row for row in _source_rows(
-        source_db,
-        f"SELECT c.id, t.content FROM comment c JOIN topic t ON t.id=c.topic_id WHERE c.id IN ({','.join('?' for _ in ids)})", ids,
-    )}
-    contexts = {
-        17121561: ("饺子", "原帖谈到母亲询问是否寄饺子，作者不想再被反复询问。评论把原帖标题的疑问转回给作者。"),
-        11150263: ("", "原帖用图片展示接手的数据库表；这条评论逐项猜测字段含义。"),
-        5432223: ("转", "原帖记录误转账后，对方主动退回款项；这条评论来自收款人，回应大家的感谢。"),
-    }
+def _ranking_comments(ranked):
     result = []
-    for row in candidates:
+    for row in ranked[:_RANKING_LIMIT]:
         text = comment_prose_text(row.get("content"))
-        note = ""
-        required, context = contexts.get(row["id"], (None, None))
-        body = comment_text(source.get(row["id"], {}).get("content", ""))
-        if context and row["id"] in source and (not required or required in body):
-            note = context
         result.append({
             "id": row["id"], "topic_id": row["topic_id"], "username": row.get("commenter", ""),
             "date": datetime.fromtimestamp(row["create_at"], LOCAL_TIMEZONE).strftime("%Y-%m-%d") if row.get("create_at") else row.get("period", ""),
             "text": text[:500] + ("…" if len(text) > 500 else "") if text else "评论仅含媒体或原文未收录，请查看原帖。",
             "thanks": row["thank_count"], "topic_title": row.get("topic_title", ""),
             "url": f"https://www.v2ex.com/t/{row['topic_id']}#r_{row['id']}",
-            "label": f"感谢第 {len(result) + 1} 名", "note": note,
+            "label": f"感谢第 {len(result) + 1} 名",
         })
     return result
 
@@ -1026,8 +981,12 @@ def build_presentation(
 
     overview_title = "新增成员、发帖和评论的历年高峰"
     if overview_peaks["帖子"][1] == overview_peaks["评论"][1]:
-        overview_title = (f"新增成员在 {overview_peaks['新增成员'][1]} 年达到月均峰值，"
-                          f"发帖和评论在 {overview_peaks['帖子'][1]} 年达到峰值")
+        member_year = overview_peaks["新增成员"][1]
+        post_year = overview_peaks["帖子"][1]
+        if int(post_year) == int(member_year) + 1:
+            overview_title = "月均新增成员比发帖和评论早一年达到峰值"
+        else:
+            overview_title = f"月均新增成员在 {member_year} 年达到峰值，发帖和评论的峰值在 {post_year} 年"
 
     node_title = "主要节点的发帖量与占比变化"
     node_summary = "左侧为累计发帖排名，右侧为主要节点占各年发帖量的比例。"
@@ -1119,12 +1078,13 @@ def build_presentation(
                                  ("7 天内无回复", first_counts["none"]))
         ]
 
-    favorite_ids = [row["id"] for row in favorites[:3]]
-    thanked_ids = [row["id"] for row in thanked[:3]]
-    resource_lists = favorite_ids == [1172433, 931949, 893469]
-    personal_accounts = thanked_ids == [473163, 1145279, 1102126]
+    favorite_ids = [row["id"] for row in favorites[:_RANKING_LIMIT]]
+    thanked_ids = [row["id"] for row in thanked[:_RANKING_LIMIT]]
+    resource_lists = favorite_ids[:3] == [1172433, 931949, 893469]
+    separate_top_five = (len(favorite_ids) == len(thanked_ids) == _RANKING_LIMIT
+                         and set(favorite_ids).isdisjoint(thanked_ids))
     comment_headline = (f"评论感谢榜前 100 名中，{interaction['short_comments']} 条文字评论不超过 30 个字符"
-                        if len(comments) == 100 and lengths else "获感谢最多的三条评论")
+                        if len(comments) == 100 and lengths else "获感谢最多的评论")
     comment_note = (f"其中 {len(lengths)} 条有文字，长度中位数为 {median(lengths):g} 个字符。"
                     if len(comments) == 100 and lengths else "")
     apple_bars = [
@@ -1151,7 +1111,7 @@ def build_presentation(
                   {"title": "统计范围", "text": _window(periods)},
               ]})),
         slide("overview", "chart", "社区全景", "年度规模", overview_title,
-              (f"把近十年分为前后两个五年，后五年发帖量{change_text(community['topic_change'])}，"
+              (f"近五年与此前五年相比，发帖量{change_text(community['topic_change'])}，"
                f"评论量{change_text(community['comment_change'])}。平均每帖回复从 {community['previous_avg_replies']:.1f} 条变为 {community['current_avg_replies']:.1f} 条。"
                if complete_comparison else "按各年已收录的完整月份比较月均新增成员、帖子和评论。"),
               annual_note + "月均值按各年已收录的完整月份计算。", chart="overview"),
@@ -1209,25 +1169,27 @@ def build_presentation(
                   {"title": "累计发帖 Top 10", "chart": "node_totals", "detail": _window(periods)},
                   {"title": "年度份额变化", "chart": "node_evolution", "detail": "占同期全站帖子"},
               ]),
-        slide("favorites", "posts", "互动反馈", "收藏 Top 3",
-              "收藏榜前三名均为资源汇总帖" if resource_lists else "收藏最多的三篇帖子",
-              ("排名第一的是网站清单，第二、第三名分别汇总了 B 站课程和技术创作者。三篇帖子也都收到了上百次感谢。"
-               if resource_lists and all((row.get("thank_count") or 0) >= 100 for row in favorites[:3]) else "按帖子累计收藏数排名。"),
+        slide("favorites", "posts", "互动反馈", f"帖子收藏 Top {_RANKING_LIMIT}",
+              "三份资源清单占据收藏榜前三名" if resource_lists else "获收藏最多的帖子",
+              (f"网站、课程与技术视频创作者三份清单合计获得 {sum(row['favorite_count'] for row in favorites[:3]):,} 次收藏，"
+               "每篇都收到了上百次感谢。"
+               if resource_lists and all(row.get("favorite_count") and (row.get("thank_count") or 0) >= 100
+                                         for row in favorites[:3]) else "按帖子累计收藏数排名。"),
               full_note + (f"收藏榜前 20 名中，{interaction['favorite_programmer_count']} 篇来自程序员节点。"
                            if complete_rankings else "按帖子累计收藏数排序。"),
-              posts=_ranking_posts(favorites, "favorite_count", cases)),
-        slide("thanks", "posts", "互动反馈", "帖子感谢 Top 3",
-              "一篇追踪疫苗流向的调查帖位居感谢榜首" if personal_accounts else "获感谢最多的三篇帖子",
-              ("感谢榜与收藏榜前三名没有重合。这里的三篇帖子都源于亲身经历：追查疫苗流向、体验陪玩服务和独立开发游戏。"
-               if personal_accounts and resource_lists else "按帖子累计感谢数排名。"),
+              posts=_ranking_posts(favorites, "favorite_count")),
+        slide("thanks", "posts", "互动反馈", f"帖子感谢 Top {_RANKING_LIMIT}",
+              "收藏与感谢榜前五名无重合" if separate_top_five else "获感谢最多的帖子",
+              ("一篇追踪疫苗流向的调查帖位居榜首。排名第二和第三的作者分别分享了陪玩体验和独立游戏开发经历。"
+               if thanked_ids[:3] == [473163, 1145279, 1102126] else "按帖子累计感谢数排名。"),
               full_note + (f"感谢榜前 20 名中，{interaction['thanked_life_count']} 篇来自生活节点。"
                            if complete_rankings else "按帖子累计感谢数排序。"),
-              posts=_ranking_posts(thanked, "thank_count", cases)),
-        slide("comment-thanks", "facts", "互动反馈", "评论感谢 Top 3", comment_headline,
+              posts=_ranking_posts(thanked, "thank_count")),
+        slide("comment-thanks", "facts", "互动反馈", f"评论感谢 Top {_RANKING_LIMIT}", comment_headline,
               ("排名第一的评论只用了九个字，把原帖标题中的疑问还给了发帖人。"
                if comments and comments[0]["id"] == 17121561 else "评论原文、所属帖子与获感谢次数。"),
               full_note + comment_note + "按评论累计感谢数排序，排除感谢数异常的账号 usdc。",
-              comments=_ranking_comments(source_db, comments, period_set)),
+              comments=_ranking_comments(comments)),
         slide("rhythm", "chart" if activity else "facts", "社区全景", "活跃时段", activity_title,
               activity_summary,
               analysis_note + "按北京时间汇总。首条回复用时按发布满 7 天的帖子统计。",

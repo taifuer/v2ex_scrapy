@@ -256,17 +256,19 @@ class PresentationTest(unittest.TestCase):
         plan = self.source.execute("EXPLAIN QUERY PLAN " + queries[1]).fetchall()
         self.assertTrue(all("SEARCH" in row[3] and "INTEGER PRIMARY KEY" in row[3] for row in plan))
 
-    def test_rankings_use_actual_top_three_not_curated_case_membership(self):
+    def test_rankings_use_actual_top_five_not_curated_case_membership(self):
         self.engagement["top_posts"]["favorite_count"] = [
             {"id": i, "period": period, "favorite_count": value, "title": f"Case {i}"}
             for i, period, value in ((1, "2025-01", 40), (2, "2025-01", 100),
                                      (3, "2026-09", 999), (4, "2025-01", -1),
-                                     (5, "2025-01", 60), (6, "2025-01", 0))
+                                     (5, "2025-01", 60), (6, "2025-01", 0),
+                                     (7, "2025-01", 50), (8, "2025-01", 35),
+                                     (9, "2025-01", 20))
         ]
         posts = self.build()["slides"][SLIDE_IDS.index("favorites")]["posts"]
-        self.assertEqual([post["id"] for post in posts], [2, 5, 1])
-        self.assertEqual([post["favorites"] for post in posts], [100, 60, 40])
-        self.assertEqual([post["rank"] for post in posts], [1, 2, 3])
+        self.assertEqual([post["id"] for post in posts], [2, 5, 7, 1, 8])
+        self.assertEqual([post["favorites"] for post in posts], [100, 60, 50, 40, 35])
+        self.assertEqual([post["rank"] for post in posts], [1, 2, 3, 4, 5])
         self.assertTrue(all(post["ranking_metric"] == "favorites" for post in posts))
 
     def test_comment_ranking_keeps_context_and_filters_unknown_future_and_anomalous_rows(self):
@@ -277,15 +279,17 @@ class PresentationTest(unittest.TestCase):
                 (1, "a", "2025-01", 100, "一句回应"), (2, "USDC", "2025-01", 1000, "排除"),
                 (3, "b", "2026-09", 999, "未来"), (4, "c", "2025-01", -1, "未知"),
                 (5, "d", "2025-01", 50, "[图片]"), (6, "e", "2025-01", 80, "另一回应"),
+                (7, "f", "2025-01", 60, "补充"), (8, "g", "2025-01", 60, "讨论"),
+                (9, "h", "2025-01", 20, "未上榜"),
             )
         ]
         queries = []
         self.source.set_trace_callback(queries.append)
         comments = self.build()["slides"][SLIDE_IDS.index("comment-thanks")]["comments"]
-        self.assertEqual([comment["id"] for comment in comments], [1, 6, 5])
+        self.assertEqual([comment["id"] for comment in comments], [1, 6, 8, 7, 5])
         self.assertIn("原文未收录", comments[-1]["text"])
         self.assertEqual(comments[0]["topic_title"], "原帖标题")
-        self.assertEqual(len(queries), 3)
+        self.assertEqual(len(queries), 2)
         self.assertIn("WHERE c.id IN (", queries[-1])
 
     def test_finance_objects_use_title_keywords_not_topic_label_history(self):

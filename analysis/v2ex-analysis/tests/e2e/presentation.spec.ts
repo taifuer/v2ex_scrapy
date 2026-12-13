@@ -62,21 +62,47 @@ test("keeps every presentation page readable and all charts inside the page", as
   expect(errors).toEqual([])
 })
 
-test("uses actual top-three records and keeps the counter at the bottom right", async ({ page }) => {
+test("separates annual chart headings from the preceding plot and the year axis", async ({ page }) => {
+  await page.goto(`${entry}&slide=overview`)
+  const chart = page.locator('[data-slide="overview"] .deck-chart-canvas')
+  await expect(chart.locator("canvas")).toBeVisible()
+  const layout = await chart.evaluate(async element => {
+    const path = "/src/chartRuntime.ts"
+    const instance = (await import(path)).chartFor(element)
+    const { grid, yAxis } = instance.getOption()
+    return {
+      gaps: grid.slice(1).map((lane: { top: number }, i: number) =>
+        lane.top - yAxis[i + 1].nameGap - yAxis[i + 1].nameTextStyle.fontSize - grid[i].top - grid[i].height),
+      bottom: instance.getHeight() - grid.at(-1).top - grid.at(-1).height,
+      overflow: element.closest(".deck-body")!.scrollHeight - element.closest(".deck-body")!.clientHeight,
+    }
+  })
+  expect(layout.gaps).toHaveLength(2)
+  expect(Math.min(...layout.gaps)).toBeGreaterThanOrEqual(18)
+  expect(layout.bottom).toBeGreaterThanOrEqual(31)
+  expect(layout.overflow).toBeLessThanOrEqual(1)
+})
+
+test("uses actual top-five records and keeps the counter at the bottom right", async ({ page }) => {
   const styles = []
   for (const id of ["favorites", "thanks", "comment-thanks"]) {
     await page.goto(`${entry}&slide=${id}`)
     const slide = slides.find(item => item.id === id)!
     const records = id === "comment-thanks" ? slide.comments! : slide.posts!
-    expect(records).toHaveLength(3)
+    expect(records).toHaveLength(5)
     const links = page.locator(".deck-ranking h3 a")
-    await expect(links).toHaveCount(3)
+    await expect(links).toHaveCount(5)
     for (let index = 0; index < records.length; index++) await expect(links.nth(index)).toHaveAttribute("href", records[index].url)
-    await expect(page.locator(".deck-ranking blockquote")).toHaveCount(id === "comment-thanks" ? 3 : 0)
+    await expect(page.locator(".deck-ranking blockquote")).toHaveCount(id === "comment-thanks" ? 5 : 0)
+    await expect(page.locator(".deck-position")).toHaveText(["01", "02", "03", "04", "05"])
+    const values = records.map(record => id === "favorites" && "favorites" in record ? record.favorites! : record.thanks!)
+    expect(values).toEqual([...values].sort((a, b) => b - a))
+    await expect(page.locator(".deck-rank-value")).toHaveText(values.map(value =>
+      value.toLocaleString("zh-CN") + (id === "favorites" ? "收藏" : "感谢")))
     styles.push(await page.locator(".deck-ranking-item").first().evaluate(element => {
       const style = getComputedStyle(element)
-      const heading = getComputedStyle(element.querySelector("h3")!)
-      const note = getComputedStyle(element.querySelector(".deck-ranking-note")!)
+      const heading = getComputedStyle(element.querySelector(".deck-entry > :first-child")!)
+      const note = getComputedStyle(element.querySelector(".deck-meta")!)
       const value = getComputedStyle(element.querySelector(".deck-rank-value")!)
       return {
         background: style.backgroundColor, padding: style.padding, columns: style.gridTemplateColumns,
@@ -94,6 +120,10 @@ test("uses actual top-three records and keeps the counter at the bottom right", 
   }
   expect(styles[1]).toEqual(styles[0])
   expect(styles[2]).toEqual(styles[0])
+  if (page.viewportSize()!.width > 900) {
+    await page.setViewportSize({ width: 1024, height: 720 })
+    await expect.poll(() => page.locator(".deck-stories").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
+  }
   if (page.viewportSize()!.width <= 900) {
     await page.locator(".deck-note-mobile summary").click()
     await expect(page.locator(".deck-note-mobile p")).toBeVisible()

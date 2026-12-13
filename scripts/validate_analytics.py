@@ -18,6 +18,7 @@ from v2ex_scrapy.analysis_policy import (  # noqa: E402
     REPRESENTATIVE_COMMENT_MIN_THANKS,
 )
 from analysis.builders.topics import FOCUSED_TAGS, TOP_TAG_LIMIT  # noqa: E402
+from analysis.builders.common import month_for  # noqa: E402
 from analysis.builders.rankings import engagement_score  # noqa: E402
 from analysis.builders.schema import ANALYTICS_SCHEMA_VERSION  # noqa: E402
 from analysis.content_hotspot_audit import coverage_text  # noqa: E402
@@ -1117,7 +1118,8 @@ def validate():
         for takeaway in [*slide.get("takeaways", []), *slide.get("panels", [])]:
             if takeaway.get("chart"):
                 require(takeaway["chart"] in presentation_charts, "missing presentation summary chart")
-        require(len(slide.get("posts", [])) <= 3, f"too many presentation cases: {slide['id']}")
+        if slide["id"] not in ("favorites", "thanks"):
+            require(len(slide.get("posts", [])) <= 3, f"too many presentation cases: {slide['id']}")
         for post in slide.get("posts", []):
             require(bool(post.get("title")) and post.get("url") == f"https://www.v2ex.com/t/{post['id']}", "invalid presentation post")
             require(all(post.get(key) is None or post[key] >= 0 for key in ("clicks", "favorites", "thanks", "replies")), "invalid presentation interaction snapshot")
@@ -1188,6 +1190,18 @@ def validate():
     require(comment_keys == sorted(comment_keys, reverse=True), "hot comment ranking is out of order")
     require(all(c["commenter"].casefold() not in distribution_metadata["excluded_thank_users"]
                 for c in engagement["top_comments"]), "excluded user in hot comment ranking")
+    covered_months = {row["period"] for row in complete_periods}
+    for slide_id, collection, metric, ranking in (
+        ("favorites", "posts", "favorites", engagement["top_posts"]["favorite_count"]),
+        ("thanks", "posts", "thanks", engagement["top_posts"]["thank_count"]),
+        ("comment-thanks", "comments", "thanks", engagement["top_comments"]),
+    ):
+        records = next((slide.get(collection, []) for slide in slides if slide["id"] == slide_id), [])
+        field = "favorite_count" if metric == "favorites" else "thank_count"
+        eligible = [(row["id"], row[field]) for row in ranking if month_for(row["create_at"]) in covered_months]
+        top_five = sorted(eligible, key=lambda item: (item[1], item[0]), reverse=True)[:5]
+        require(len(top_five) == 5 and [(row["id"], row[metric]) for row in records] == top_five,
+                f"presentation Top 5 differs from engagement ranking: {slide_id}")
 
     require(not (PUBLIC_DIR / "dynamic-representative-posts.json").exists(), "legacy representative post payload still exists")
 

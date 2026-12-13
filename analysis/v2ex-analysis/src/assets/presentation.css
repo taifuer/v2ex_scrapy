@@ -91,7 +91,7 @@
 .deck-timeline li strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .deck-timeline li span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .deck-timeline p { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
-.deck-stories { display: flex; flex: 1; min-height: 0; flex-direction: column; justify-content: center; gap: 14px; }
+.deck-stories { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .deck-comment { display: flex; align-items: center; justify-content: space-between; gap: 24px; border: 1px solid #d8e7e2; border-radius: 6px; background: #f5faf8; color: inherit; padding: 12px 16px; text-decoration: none; }
 .deck-comment span { color: var(--green); font-size: 12px; font-weight: 650; }
 .deck-comment h3 { margin: 6px 0; color: var(--ink); font-size: 16px; font-weight: 600; }
@@ -234,9 +234,9 @@
   .deck-body-chart, .deck-definitions, .deck-timeline, .deck-takeaways { display: grid; grid-template-columns: 1fr; height: auto; }
   .deck-body-chart { display: block; }
   .deck-chart-wrap { height: 310px; }
-  .deck-stage[data-slide="overview"] .deck-chart-wrap { height: 420px; }
+  .deck-stage[data-slide="overview"] .deck-chart-wrap { height: clamp(300px, 100cqh, 540px); }
   .deck-support { height: auto; gap: 18px; }
-  .deck-explore, .deck-stories { justify-content: flex-start; }
+  .deck-explore { justify-content: flex-start; }
   .deck-body-aside > .deck-support { border-left: 0; border-top: 1px solid var(--line); padding: 18px 0 0; }
   .deck-timeline { gap: 20px; }
   .deck-timeline h3 { min-height: 0; }
@@ -322,6 +322,9 @@
   .deck-eyebrow { margin-bottom: 3px; }
   .deck-note { padding-top: 6px; }
 }
+@media (min-width: 901px) and (min-height: 651px) {
+  .deck-stories { overflow-y: auto; }
+}
 @media (max-width: 680px) and (max-height: 780px) {
   .deck-stage { gap: 8px; padding: 12px; }
   .deck-heading p { line-height: 1.55; margin-top: 5px; }
@@ -332,6 +335,7 @@
   .deck-stage { overflow-y: auto; overscroll-behavior: contain; }
   .deck-body { flex: 0 0 auto; overflow: visible; container-type: normal; }
   .deck-chart-wrap { height: 280px; }
+  .deck-stage[data-slide="overview"] .deck-chart-wrap { height: 340px; }
   .deck-monthly { flex: none; height: 250px; }
   .deck-support, .deck-timeline { height: auto; }
 }

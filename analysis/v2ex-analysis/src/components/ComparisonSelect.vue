@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ "update:modelValue": [values: string[]] }>()
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
 const input = ref<HTMLInputElement | null>(null)
 const query = ref("")
 const open = ref(false)
@@ -57,7 +58,10 @@ const activeDescendant = computed(() => open.value && filteredOptions.value[acti
   ? `comparison-option-${props.label}-${activeIndex.value}`
   : undefined)
 
-watch(filteredOptions, () => { activeIndex.value = 0 })
+watch(filteredOptions, () => {
+  activeIndex.value = 0
+  if (menu.value) menu.value.querySelector(".comparison-options")?.scrollTo(0, 0)
+})
 watch(atLimit, value => { if (value) closeOptions() })
 
 function chipStyle(index: number) {
@@ -73,15 +77,16 @@ function toggleOptions() {
   open.value = true
   query.value = ""
   nextTick(() => {
-    input.value?.focus()
     positionMenu()
+    input.value?.focus({ preventScroll: true })
     requestAnimationFrame(positionMenu)
   })
 }
 
 function positionMenu() {
-  if (!open.value || !trigger.value) return
-  const rect = trigger.value.getBoundingClientRect()
+  const anchor = menu.value?.offsetParent
+  if (!open.value || !anchor) return
+  const rect = anchor.getBoundingClientRect()
   const viewport = window.visualViewport
   const viewportTop = viewport?.offsetTop || 0
   const viewportBottom = viewportTop + (viewport?.height || window.innerHeight)
@@ -113,6 +118,7 @@ function handleKeydown(event: KeyboardEvent) {
     event.preventDefault()
     const direction = event.key === "ArrowDown" ? 1 : -1
     activeIndex.value = Math.max(0, Math.min(filteredOptions.value.length - 1, activeIndex.value + direction))
+    nextTick(() => menu.value?.querySelector(".active")?.scrollIntoView({ block: "nearest" }))
   } else if (event.key === "Enter") {
     event.preventDefault()
     const option = filteredOptions.value[activeIndex.value]
@@ -144,7 +150,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="comparison-select" :aria-busy="loading">
+  <div ref="root" class="comparison-select" :class="{ 'has-selection': selectedOptions.length }" :aria-busy="loading">
     <div class="comparison-selection">
       <span v-for="(option, index) in selectedOptions" :key="option.value" class="comparison-chip" :style="chipStyle(index)">
         <i aria-hidden="true"></i>
@@ -168,7 +174,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="open" class="comparison-menu" :class="{ 'drop-up': openUp }" :style="{ maxHeight: `${menuMaxHeight}px` }">
+    <div v-if="open" ref="menu" class="comparison-menu" :class="{ 'drop-up': openUp }" :style="{ maxHeight: `${menuMaxHeight}px` }">
       <label class="comparison-search">
         <Search :size="15" aria-hidden="true" />
         <input
@@ -208,7 +214,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.comparison-select { position: relative; min-width: 0; }
+/* Anchor the popup to the whole trend toolbar, even before the first chip. */
+.comparison-select { min-width: 0; max-width: 100%; }
 .comparison-selection { display: flex; min-height: 36px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .comparison-chip { display: inline-flex; max-width: 180px; height: 32px; align-items: center; gap: 6px; border: 1px solid #d9dee7; border-radius: 5px; background: #f8fafb; color: #344054; padding: 0 5px 0 8px; font-size: 12px; font-weight: 600; }
 .comparison-chip > i { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--comparison-color); }
@@ -236,10 +243,14 @@ onBeforeUnmount(() => {
 .comparison-empty, .comparison-hint { display: block; color: #667085; padding: 12px 9px; font-size: 12px; }
 .comparison-hint { border-top: 1px solid #edf0f3; text-align: center; }
 @media (max-width: 680px) {
-  .comparison-select, .comparison-selection { width: 100%; }
+  .comparison-select.has-selection { width: 100%; }
   .comparison-selection { justify-content: flex-start; }
   .comparison-chip { max-width: calc(50% - 3px); }
-  .comparison-trigger { flex: 1 1 130px; justify-content: center; }
-  .comparison-menu { right: auto; left: 0; width: 100%; }
+  .comparison-trigger { padding-inline: 7px; }
+  .comparison-menu { left: 0; width: auto; }
+  .comparison-search input { font-size: 16px; }
+  .comparison-options > button { min-height: 44px; }
+  .comparison-options > button > span { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; }
+  .comparison-options small { margin-top: 0; font-size: 12px; }
 }
 </style>

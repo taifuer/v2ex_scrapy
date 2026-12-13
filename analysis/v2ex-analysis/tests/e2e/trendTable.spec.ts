@@ -51,6 +51,36 @@ for (const [view, key, label] of [
   ["topic-detail", "tag", "搜索对比话题"],
   ["content-detail", "term", "搜索对比关键词"],
 ]) {
+  test(`keeps mobile filters stable and both comparison menus toolbar-wide in ${view}`, async ({ page }) => {
+    test.skip(page.viewportSize()!.width > 680)
+    await page.goto(`/?tab=content&view=${view}&${key}=AI`)
+    const summary = page.locator(".mobile-filter-summary")
+    const offsets = () => summary.evaluate(el => [...el.querySelectorAll("strong, svg")].map(child => {
+      const box = child.getBoundingClientRect()
+      return Math.round(box.y + box.height / 2 - el.getBoundingClientRect().y)
+    }))
+    const closed = await offsets()
+    await summary.tap()
+    await expect(summary).toHaveAttribute("aria-expanded", "true")
+    expect(await offsets()).toEqual(closed)
+    await summary.tap()
+    const toolbar = page.locator(".detail-trend-controls")
+    const menu = page.locator(".comparison-menu")
+    for (let i = 0; i < 2; i++) {
+      await toolbar.locator(".comparison-trigger").tap()
+      await expect(menu.getByRole("combobox", { name: label })).toBeVisible()
+      const anchor = (await toolbar.boundingBox())!
+      const popup = (await menu.boundingBox())!
+      expect(popup.x).toBeCloseTo(anchor.x, 0)
+      expect(popup.width).toBeCloseTo(anchor.width, 0)
+      expect(popup.y >= anchor.y + anchor.height || popup.y + popup.height <= anchor.y).toBeTruthy()
+      await menu.getByRole("option").first().tap()
+      await expect(menu).toHaveCount(0)
+      await expect(toolbar.locator(".comparison-chip")).toHaveCount(i + 1)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+  })
+
   test(`refreshes the open table with comparisons and grain in ${view}`, async ({ page }) => {
     await page.goto(`/?tab=content&view=${view}&${key}=AI&from=2024-01&to=2025-12`)
     const table = page.locator(".trend-data")

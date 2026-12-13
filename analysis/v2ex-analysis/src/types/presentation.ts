@@ -12,7 +12,7 @@ export type PresentationPost = {
   url: string
   badge: string
   selection: string
-  note: string
+  note?: string
   excerpt?: string
   evidence?: string[]
   rank?: number
@@ -39,7 +39,7 @@ export type PresentationSlide = {
   metrics?: PresentationMetric[]
   posts?: PresentationPost[]
   post_layout?: "strip"
-  comments?: { id: number; topic_id: number; username: string; date: string; text: string; thanks: number | null; url: string; note: string; label?: string; topic_title?: string }[]
+  comments?: { id: number; topic_id: number; username: string; date: string; text: string; thanks: number | null; url: string; note?: string; label?: string; topic_title?: string }[]
   definitions?: { title: string; text: string }[]
   findings?: { title: string; text: string }[]
   milestones?: { period: string; title: string; items: { label: string; count: number; rate: number }[]; text?: string }[]
