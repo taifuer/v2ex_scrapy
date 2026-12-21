@@ -4,10 +4,8 @@ withDefaults(defineProps<{
   value: string
   note?: string
   delta?: number | null
-  down?: boolean
   compact?: boolean
 }>(), {
-  down: false,
   compact: false,
 })
 </script>
@@ -17,6 +15,6 @@ withDefaults(defineProps<{
     <span>{{ label }}</span>
     <strong>{{ value }}</strong>
     <em v-if="delta != null" :class="{ down: delta < 0, up: delta > 0 }">较上期 {{ delta > 0 ? "+" : "" }}{{ delta.toFixed(1) }}%</em>
-    <em v-else-if="note" :class="{ down }">{{ note }}</em>
+    <em v-else-if="note || $slots.default"><slot>{{ note }}</slot></em>
   </article>
 </template>

@@ -32,6 +32,29 @@ test("supports composite engagement ranking with pagination and URL state", asyn
   await expect.poll(() => new URL(page.url()).searchParams.get("postSort")).toBeNull()
 })
 
+test("keeps the first, current and last page accessible on one row", async ({ page }) => {
+  const nav = page.getByRole("navigation", { name: "热门评论分页" })
+  const current = nav.locator('[aria-current="page"]')
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto("/?tab=engagement&commentPage=25")
+    for (const number of [25, 50, 1]) {
+      if (number !== 25) {
+        await nav.getByRole("button", { name: String(number), exact: true }).click()
+      }
+      await expect(current).toHaveText(String(number))
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      await expect.poll(() => nav.evaluate(row => {
+        const back = document.querySelector(".back-to-top-button")!.getBoundingClientRect()
+        const buttons = [...row.querySelectorAll("button")].map(button => button.getBoundingClientRect())
+        return row.scrollWidth <= row.clientWidth && buttons.every(rect =>
+          rect.top === buttons[0].top && rect.width >= 28 && rect.right <= back.left)
+      })).toBe(true)
+    }
+    await expect(nav.getByRole("button", { name: "上一页" })).toBeDisabled()
+  }
+})
+
 test("keeps composite engagement controls readable on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 })
   await page.goto("/?tab=engagement&postSort=score&postPage=2")

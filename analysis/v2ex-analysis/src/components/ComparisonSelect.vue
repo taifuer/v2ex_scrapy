@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
         <i aria-hidden="true"></i>
         <span>{{ option.label }}</span>
         <button type="button" :aria-label="`移除对比 ${option.label}`" :title="`移除 ${option.label}`" @click="removeValue(option.value)">
-          <X :size="13" aria-hidden="true" />
+          <X :size="16" aria-hidden="true" />
         </button>
       </span>
       <button
@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
         :aria-expanded="open"
         @click="toggleOptions"
       >
-        <Plus :size="15" aria-hidden="true" />
+        <Plus :size="16" aria-hidden="true" />
         <span>{{ loading ? "加载中" : "添加对比" }}</span>
         <small v-if="selectedOptions.length">{{ selectedOptions.length }}/{{ max }}</small>
       </button>
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
 
     <div v-if="open" ref="menu" class="comparison-menu" :class="{ 'drop-up': openUp }" :style="{ maxHeight: `${menuMaxHeight}px` }">
       <label class="comparison-search">
-        <Search :size="15" aria-hidden="true" />
+        <Search :size="16" aria-hidden="true" />
         <input
           ref="input"
           v-model="query"
@@ -217,31 +217,30 @@ onBeforeUnmount(() => {
 /* Anchor the popup to the whole trend toolbar, even before the first chip. */
 .comparison-select { min-width: 0; max-width: 100%; }
 .comparison-selection { display: flex; min-height: 36px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
-.comparison-chip { display: inline-flex; max-width: 180px; height: 32px; align-items: center; gap: 6px; border: 1px solid #d9dee7; border-radius: 5px; background: #f8fafb; color: #344054; padding: 0 5px 0 8px; font-size: 12px; font-weight: 600; }
+.comparison-chip { display: inline-flex; max-width: 180px; height: 32px; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--soft); color: var(--text); padding: 0 5px 0 8px; font-size: 12px; font-weight: 600; }
 .comparison-chip > i { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--comparison-color); }
 .comparison-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.comparison-chip > button { display: inline-grid; width: 22px; height: 22px; flex: 0 0 auto; border: 0; border-radius: 4px; background: transparent; color: #667085; padding: 0; place-items: center; }
-.comparison-chip > button:hover { background: #e9edf2; color: #1d2939; }
-.comparison-trigger { display: inline-flex; height: 36px; align-items: center; gap: 6px; border: 1px solid #c6ced9; border-radius: 5px; background: #fff; color: #344054; padding: 0 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.comparison-trigger:hover:not(:disabled) { border-color: #98a2b3; background: #f8fafb; }
-.comparison-trigger:focus-visible { outline: 3px solid rgba(33, 90, 194, 0.16); outline-offset: 1px; }
+.comparison-chip > button { display: inline-grid; width: 22px; height: 22px; flex: 0 0 auto; border: 0; border-radius: 4px; background: transparent; color: var(--muted); padding: 0; place-items: center; }
+.comparison-chip > button:hover { background: var(--track); color: var(--ink); }
+.comparison-trigger { display: inline-flex; height: 36px; align-items: center; gap: 6px; border: 1px solid var(--control-border); border-radius: 5px; background: var(--surface); color: var(--text); padding: 0 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.comparison-trigger:hover:not(:disabled) { border-color: var(--control-hover); background: var(--soft); }
 .comparison-trigger:disabled { cursor: default; opacity: 0.6; }
-.comparison-trigger small { color: #667085; font-size: 11px; font-weight: 500; }
-.comparison-menu { position: absolute; z-index: 90; top: calc(100% + 6px); right: 0; display: flex; width: min(340px, calc(100vw - 32px)); min-height: 100px; flex-direction: column; overflow: hidden; border: 1px solid #cfd6e1; border-radius: 7px; background: #fff; padding: 6px; box-shadow: 0 14px 34px rgba(16, 24, 40, 0.16); }
+.comparison-trigger small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.comparison-menu { position: absolute; z-index: 90; top: calc(100% + 6px); right: 0; display: flex; width: min(340px, calc(100vw - 32px)); min-height: 100px; flex-direction: column; overflow: hidden; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); padding: 6px; box-shadow: 0 14px 34px rgba(16, 24, 40, 0.16); }
 .comparison-menu.drop-up { top: auto; bottom: calc(100% + 6px); }
-.comparison-search { position: relative; display: flex; flex: 0 0 auto; align-items: center; color: #667085; }
+.comparison-search { position: relative; display: flex; flex: 0 0 auto; align-items: center; color: var(--muted); }
 .comparison-search > svg { position: absolute; left: 10px; pointer-events: none; }
-.comparison-search input { width: 100%; height: 38px; border: 1px solid #cfd6e1; border-radius: 5px; color: #1d2939; padding: 0 10px 0 32px; font: inherit; font-size: 13px; outline: 0; }
-.comparison-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(33, 90, 194, 0.12); }
+.comparison-search input { width: 100%; height: 38px; border: 1px solid var(--control-border); border-radius: 5px; color: var(--ink); padding: 0 10px 0 32px; font: inherit; font-size: 13px; outline: 0; }
+.comparison-search input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
 .comparison-search input::-webkit-search-cancel-button { display: none; }
 .comparison-options { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; padding-top: 5px; }
-.comparison-options > button { display: block; width: 100%; min-height: 42px; touch-action: pan-y; border: 0; border-radius: 5px; background: transparent; color: #1d2939; padding: 7px 9px; text-align: left; }
-.comparison-options > button.active { background: #f2f4f7; }
+.comparison-options > button { display: block; width: 100%; min-height: 42px; touch-action: pan-y; border: 0; border-radius: 5px; background: transparent; color: var(--ink); padding: 7px 9px; text-align: left; }
+.comparison-options > button.active { background: var(--selection); }
 .comparison-options strong, .comparison-options small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comparison-options strong { font-size: 13px; }
-.comparison-options small { margin-top: 3px; color: #667085; font-size: 11px; font-weight: 400; }
-.comparison-empty, .comparison-hint { display: block; color: #667085; padding: 12px 9px; font-size: 12px; }
-.comparison-hint { border-top: 1px solid #edf0f3; text-align: center; }
+.comparison-options small { margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.comparison-empty, .comparison-hint { display: block; color: var(--muted); padding: 12px 9px; font-size: 12px; }
+.comparison-hint { border-top: 1px solid var(--divider); text-align: center; }
 @media (max-width: 680px) {
   .comparison-select.has-selection { width: 100%; }
   .comparison-selection { justify-content: flex-start; }

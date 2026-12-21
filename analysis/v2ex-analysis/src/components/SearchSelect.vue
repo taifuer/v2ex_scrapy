@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { ChevronDown, Network, Search, Tag, UserRound } from "@lucide/vue"
+import { ChevronDown, FileText, Network, Search, Tag, UserRound } from "@lucide/vue"
 import type { SearchOption } from "../types/analytics"
 import { matchesSearch, normalizeSearch } from "../utils/search"
 
@@ -9,7 +9,7 @@ const props = withDefaults(defineProps<{
   modelValue: string
   options: SearchOption[]
   placeholder?: string
-  icon?: "tag" | "user" | "node"
+  icon?: "tag" | "term" | "user" | "node"
   hideLabel?: boolean
 }>(), {
   placeholder: "输入关键词搜索",
@@ -128,9 +128,10 @@ onBeforeUnmount(() => {
   <div ref="root" class="search-select-control">
     <span v-if="!hideLabel" class="period-select-label">{{ label }}</span>
     <span class="search-select-shell">
-      <Tag v-if="icon === 'tag'" :size="15" aria-hidden="true" />
-      <UserRound v-else-if="icon === 'user'" :size="15" aria-hidden="true" />
-      <Network v-else :size="15" aria-hidden="true" />
+      <Tag v-if="icon === 'tag'" :size="16" aria-hidden="true" />
+      <FileText v-else-if="icon === 'term'" :size="16" aria-hidden="true" />
+      <UserRound v-else-if="icon === 'user'" :size="16" aria-hidden="true" />
+      <Network v-else :size="16" aria-hidden="true" />
       <input
         ref="input"
         v-model="query"
@@ -146,8 +147,8 @@ onBeforeUnmount(() => {
         @input="open = true"
         @keydown="handleKeydown"
       />
-      <Search v-if="open" class="search-select-chevron" :size="15" aria-hidden="true" />
-      <ChevronDown v-else class="search-select-chevron" :size="15" aria-hidden="true" />
+      <Search v-if="open" class="search-select-chevron" :size="16" aria-hidden="true" />
+      <ChevronDown v-else class="search-select-chevron" :size="16" aria-hidden="true" />
       <span
         v-if="open"
         :id="`search-list-${label}`"

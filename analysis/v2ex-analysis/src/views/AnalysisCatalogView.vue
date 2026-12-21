@@ -301,7 +301,7 @@ onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateMobileSta
         </div>
         <label class="catalog-search">
           <span class="sr-only">搜索{{ typeLabels[type] }}</span>
-          <Search :size="17" aria-hidden="true" />
+          <Search :size="16" aria-hidden="true" />
           <input v-model="query" type="search" :placeholder="`搜索${typeLabels[type]}名称`" />
         </label>
       </div>

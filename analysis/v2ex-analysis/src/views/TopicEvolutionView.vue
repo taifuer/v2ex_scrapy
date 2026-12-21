@@ -134,9 +134,7 @@ onMounted(() => emit("ready"))
         </header>
         <AggregateGroupCards
           v-if="visible && !groupsLoading && !groupsError"
-          embedded
           :cards="groupCards"
-          count-label="相关帖子"
           item-label="主要话题"
           empty-text="暂无符合展示条件的话题"
           @select="selectGroupTopic"

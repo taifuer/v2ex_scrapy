@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RankingPagination from "./RankingPagination.vue"
 import { computed, ref, watch } from "vue"
 import { ChevronLeft, ChevronRight, ExternalLink } from "@lucide/vue"
 import MetricTile from "./MetricTile.vue"
@@ -69,10 +70,9 @@ function deltaText(value: number | null, label: string) {
   return `${label}${value > 0 ? "+" : ""}${value.toFixed(value !== 0 && Math.abs(value) < 0.1 ? 2 : 1)}%`
 }
 
-function metricNote(metric: any) {
-  if (props.profile?.incomplete) return "进行中累计"
-  if (props.periodType === "year") return deltaText(metric.yearDelta, "同比")
-  return `${deltaText(metric.monthDelta, "环比")} · ${deltaText(metric.yearDelta, "同比")}`
+function deltaClass(value: number | null) {
+  if (value === null || Math.abs(value) < 0.005) return
+  return value > 0 ? "up" : "down"
 }
 
 const periodNoun = computed(() => props.periodType === "year" ? "年" : "月")
@@ -159,14 +159,23 @@ function postMetric(post: any) {
       <div class="monthly-metrics">
         <MetricTile v-for="(label, key) in metricLabels" :key="key" :label="label"
           :value="formatNumber(profile.metrics[key].value, key === 'commentsPerTopic' ? 1 : 0)"
-          :note="metricNote(profile.metrics[key])"
-          :down="profile.metrics[key][periodType === 'year' ? 'yearDelta' : 'monthDelta'] < 0" compact />
+          compact>
+          <template v-if="profile.incomplete">进行中累计</template>
+          <template v-else>
+            <span v-if="periodType === 'month'" :class="deltaClass(profile.metrics[key].monthDelta)">
+              {{ deltaText(profile.metrics[key].monthDelta, "环比") }}
+            </span>
+            <span :class="deltaClass(profile.metrics[key].yearDelta)">
+              {{ deltaText(profile.metrics[key].yearDelta, "同比") }}
+            </span>
+          </template>
+        </MetricTile>
       </div>
 
       <section v-if="profile.events.length" class="period-events">
         <strong>{{ periodType === 'year' ? '年度事件' : '当月事件' }}</strong>
         <a v-for="event in profile.events" :key="event.title" :href="event.url" target="_blank" rel="noreferrer">
-          <span>{{ event.date }}</span>{{ event.title }}<ExternalLink :size="12" aria-hidden="true" />
+          <span>{{ event.date }}</span>{{ event.title }}<ExternalLink :size="16" aria-hidden="true" />
         </a>
       </section>
 
@@ -193,14 +202,9 @@ function postMetric(post: any) {
           </a>
           <p v-if="!rankedPosts.length" class="empty-state compact-empty">该{{ periodNoun }}没有可用代表帖子。</p>
         </div>
-        <footer v-if="rankedPosts.length" class="ranking-pagination monthly-post-pagination">
-          <span>Top {{ formatNumber(rankedPosts.length) }} · 第 {{ postPage }} / {{ postPageCount }} 页</span>
-          <nav :aria-label="`${periodViewLabel}代表帖子分页`">
-            <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="postPage <= 1" @click="postPage--">‹</button>
-            <button v-for="page in postPageCount" :key="page" class="pagination-number" :class="{ active: page === postPage }" :aria-current="page === postPage ? 'page' : undefined" @click="postPage = page">{{ page }}</button>
-            <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="postPage >= postPageCount" @click="postPage++">›</button>
-          </nav>
-        </footer>
+        <RankingPagination v-if="rankedPosts.length" class="monthly-post-pagination" v-model="postPage"
+          :page-count="postPageCount" :label="`${periodViewLabel}代表帖子分页`"
+          :summary="`Top ${formatNumber(rankedPosts.length)}`" />
       </section>
 
       <section class="analysis-block full monthly-comments">
@@ -214,14 +218,9 @@ function postMetric(post: any) {
           <em>{{ formatNumber(comment.thank_count) }} 感谢</em>
         </a>
         <p v-if="!rankedComments.length" class="empty-state compact-empty">该{{ periodNoun }}没有至少获得 3 次感谢的评论。</p>
-        <footer v-if="rankedComments.length" class="ranking-pagination monthly-comment-pagination">
-          <span>Top {{ formatNumber(rankedComments.length) }} · 第 {{ commentPage }} / {{ commentPageCount }} 页</span>
-          <nav :aria-label="`${periodViewLabel}代表评论分页`">
-            <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="commentPage <= 1" @click="commentPage--">‹</button>
-            <button v-for="page in commentPageCount" :key="page" class="pagination-number" :class="{ active: page === commentPage }" :aria-current="page === commentPage ? 'page' : undefined" @click="commentPage = page">{{ page }}</button>
-            <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="commentPage >= commentPageCount" @click="commentPage++">›</button>
-          </nav>
-        </footer>
+        <RankingPagination v-if="rankedComments.length" class="monthly-comment-pagination" v-model="commentPage"
+          :page-count="commentPageCount" :label="`${periodViewLabel}代表评论分页`"
+          :summary="`Top ${formatNumber(rankedComments.length)}`" />
       </section>
     </template>
   </section>

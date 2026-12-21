@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
 import { ArrowRight } from "@lucide/vue"
 import { initChart, type DashboardChart } from "../chartRuntime"
-import { categoricalColors, chartTheme } from "../chartTheme"
+import { chartTheme } from "../chartTheme"
 import LoadingState from "../components/LoadingState.vue"
 import MetricTile from "../components/MetricTile.vue"
 import PageHeader from "../components/PageHeader.vue"
@@ -96,7 +96,6 @@ function renderDistributionChart(
   element: HTMLElement | null,
   metric: DistributionMetric | undefined,
   denominator: number,
-  color: string,
 ) {
   if (!element || !metric) return
   const rows = [...(metric.rows || [])].reverse()
@@ -107,7 +106,7 @@ function renderDistributionChart(
     grid: { left: 18, right: 18, top: 58, bottom: 46, containLabel: true },
     tooltip: {
       trigger: "item",
-      borderColor: "#d9dee7",
+      borderColor: chartTheme.axisLine,
       formatter: (params: any) => [
         `${metric.label} ${params.name}`,
         `对象数：${formatNumber(params.data.actual)}`,
@@ -138,12 +137,12 @@ function renderDistributionChart(
       type: "bar",
       barMaxWidth: 42,
       barMinHeight: 4,
-      itemStyle: { color, borderRadius: [3, 3, 0, 0] },
+      itemStyle: { color: chartTheme.primary, borderRadius: [3, 3, 0, 0] },
       label: {
         show: true,
         position: "top",
         distance: 5,
-        color: "#344054",
+        color: chartTheme.text,
         fontSize: 11,
         lineHeight: 13,
         formatter: (params: any) => `${formatNumber(params.data.actual)}\n${params.data.share}`,
@@ -160,10 +159,10 @@ function renderDistributionChart(
 async function renderCharts() {
   await nextTick()
   if (!data.value) return
-  renderDistributionChart("posts", postChartElement.value, selectedPostMetric.value, selectedPostMetric.value?.observed_count || 0, categoricalColors[0])
-  renderDistributionChart("comments", commentChartElement.value, data.value.comment_thanks, data.value.comment_thanks.observed_count, categoricalColors[2])
-  renderDistributionChart("entities", entityChartElement.value, selectedEntityMetric.value, selectedEntityMetric.value?.observed_count || 0, categoricalColors[3])
-  renderDistributionChart("members", memberChartElement.value, selectedMemberMetric.value, data.value.metadata.counts.participants, categoricalColors[4])
+  renderDistributionChart("posts", postChartElement.value, selectedPostMetric.value, selectedPostMetric.value?.observed_count || 0)
+  renderDistributionChart("comments", commentChartElement.value, data.value.comment_thanks, data.value.comment_thanks.observed_count)
+  renderDistributionChart("entities", entityChartElement.value, selectedEntityMetric.value, selectedEntityMetric.value?.observed_count || 0)
+  renderDistributionChart("members", memberChartElement.value, selectedMemberMetric.value, data.value.metadata.counts.participants)
   for (const element of [postChartElement.value, commentChartElement.value, entityChartElement.value, memberChartElement.value]) {
     if (element) resizeObserver?.observe(element)
   }
@@ -234,7 +233,7 @@ onBeforeUnmount(() => {
           <div ref="postChartElement" class="distribution-chart"></div>
           <footer class="distribution-card-footer">
             <span>占比基数 {{ formatNumber(selectedPostMetric?.observed_count || 0) }} 个已知帖子</span>
-            <a :href="postLink">查看热门帖子 <ArrowRight :size="14" aria-hidden="true" /></a>
+            <a :href="postLink">查看热门帖子 <ArrowRight :size="16" aria-hidden="true" /></a>
           </footer>
         </article>
 
@@ -245,7 +244,7 @@ onBeforeUnmount(() => {
           <div ref="commentChartElement" class="distribution-chart"></div>
           <footer class="distribution-card-footer">
             <span>占比基数 {{ formatNumber(data.comment_thanks.observed_count) }} 条评论</span>
-            <a href="?tab=engagement#engagement-comments">查看热门评论 <ArrowRight :size="14" aria-hidden="true" /></a>
+            <a href="?tab=engagement#engagement-comments">查看热门评论 <ArrowRight :size="16" aria-hidden="true" /></a>
           </footer>
         </article>
 
@@ -260,7 +259,7 @@ onBeforeUnmount(() => {
           <div ref="entityChartElement" class="distribution-chart"></div>
           <footer class="distribution-card-footer">
             <span>占比基数 {{ formatNumber(selectedEntityMetric?.observed_count || 0) }} 个{{ selectedEntityMetric?.label }}</span>
-            <a :href="entityLink">查看{{ selectedEntityMetric?.label }}分析 <ArrowRight :size="14" aria-hidden="true" /></a>
+            <a :href="entityLink">查看{{ selectedEntityMetric?.label }}分析 <ArrowRight :size="16" aria-hidden="true" /></a>
           </footer>
         </article>
 
@@ -276,7 +275,7 @@ onBeforeUnmount(() => {
           <div ref="memberChartElement" class="distribution-chart"></div>
           <footer class="distribution-card-footer">
             <span>占比基数 {{ formatNumber(data.metadata.counts.participants) }} 位参与用户</span>
-            <a href="?tab=community#member-evolution-panel">查看成员分析 <ArrowRight :size="14" aria-hidden="true" /></a>
+            <a href="?tab=community#member-evolution-panel">查看成员分析 <ArrowRight :size="16" aria-hidden="true" /></a>
           </footer>
         </article>
       </div>

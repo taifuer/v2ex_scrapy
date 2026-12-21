@@ -23,13 +23,10 @@ type AggregateCard = {
 
 const props = withDefaults(defineProps<{
   cards: AggregateCard[]
-  countLabel: string
   itemLabel: string
   emptyText?: string
-  embedded?: boolean
 }>(), {
   emptyText: "暂无符合展示条件的项目",
-  embedded: false,
 })
 
 const emit = defineEmits<{
@@ -44,34 +41,35 @@ function formatNumber(value: number) {
 </script>
 
 <template>
-  <div class="aggregate-group-list" :class="{ embedded, 'mobile-expanded': mobileExpanded }">
+  <div class="aggregate-group-list" :class="{ 'mobile-expanded': mobileExpanded }">
     <article v-for="card in cards" :key="card.id" class="aggregate-group-card">
       <div class="aggregate-group-summary">
-        <header>
-          <h3>{{ card.label }}</h3>
-          <span class="aggregate-group-total"><strong>{{ formatNumber(card.count) }}</strong><small>{{ countLabel }}</small></span>
-        </header>
+        <div class="aggregate-group-heading">
+          <div class="aggregate-group-title">
+            <h3>{{ card.label }}</h3>
+            <span class="aggregate-group-total"><strong>{{ formatNumber(card.count) }}</strong> 帖</span>
+          </div>
+          <div class="aggregate-group-metrics" :class="{ 'with-coverage': card.coverage !== undefined }">
+            <span title="占所选时间范围内全部帖子的比例">占比 <strong>{{ card.share.toFixed(2) }}%</strong></span>
+            <span v-if="card.shareDelta !== null" title="最近 12 个月与此前 12 个月的帖子占比之差（百分点）">
+              近 12 个月
+              <strong v-if="Math.abs(card.shareDelta) < 0.005">0.00pp</strong>
+              <strong v-else :class="card.shareDelta > 0 ? 'up' : 'down'">{{ card.shareDelta > 0 ? '+' : '' }}{{ card.shareDelta.toFixed(2) }}pp</strong>
+            </span>
+            <span v-else>近 12 个月 <strong>基期不足</strong></span>
+            <span v-if="card.coverage !== undefined" title="至少命中一个原始话题的板块帖子占比">
+              话题覆盖 <strong>{{ card.coverage.toFixed(1) }}%</strong>
+            </span>
+          </div>
+        </div>
         <p>{{ card.description }}</p>
-        <div class="aggregate-group-metrics">
-          <span>占全部帖子 <strong>{{ card.share.toFixed(2) }}%</strong></span>
-          <span v-if="card.shareDelta !== null" :class="card.shareDelta >= 0 ? 'group-rise' : 'group-fall'">
-            近 12 月 <strong>{{ card.shareDelta >= 0 ? '+' : '' }}{{ card.shareDelta.toFixed(2) }}pp</strong>
-          </span>
-          <span v-else>近 12 月 <strong>基期不足</strong></span>
-          <span v-if="card.coverage !== undefined" title="至少命中一个原始话题的板块帖子占比">
-            话题覆盖 <strong>{{ card.coverage.toFixed(1) }}%</strong>
-          </span>
-        </div>
       </div>
-      <div class="aggregate-group-items">
-        <span class="aggregate-group-label">{{ itemLabel }}</span>
-        <div>
-          <template v-for="item in card.items" :key="item.key">
-            <button v-if="item.clickable !== false" type="button" :title="item.hint" @click="emit('select', item.key, item.action)">{{ item.label }} <small>{{ formatNumber(item.count) }}</small></button>
-            <span v-else class="aggregate-group-static" :title="item.hint">{{ item.label }} <small>{{ formatNumber(item.count) }}</small></span>
-          </template>
-          <span v-if="!card.items.length" class="aggregate-group-empty">{{ emptyText }}</span>
-        </div>
+      <div class="aggregate-group-items" role="group" :aria-label="card.label + ' · ' + itemLabel">
+        <template v-for="item in card.items" :key="item.key">
+          <button v-if="item.clickable !== false" type="button" :title="item.hint" @click="emit('select', item.key, item.action)">{{ item.label }} <small>{{ formatNumber(item.count) }}</small></button>
+          <span v-else class="aggregate-group-static" :title="item.hint">{{ item.label }} <small>{{ formatNumber(item.count) }}</small></span>
+        </template>
+        <span v-if="!card.items.length" class="aggregate-group-empty">{{ emptyText }}</span>
       </div>
     </article>
     <button
@@ -82,55 +80,74 @@ function formatNumber(value: number) {
       @click="mobileExpanded = !mobileExpanded"
     >
       {{ mobileExpanded ? '收起板块' : `展开其余 ${hiddenCardCount} 个板块` }}
-      <ChevronDown :size="15" :class="{ expanded: mobileExpanded }" aria-hidden="true" />
+      <ChevronDown :size="16" :class="{ expanded: mobileExpanded }" aria-hidden="true" />
     </button>
   </div>
 </template>
 
 <style scoped>
-.aggregate-group-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
-.aggregate-group-card { display: flex; min-width: 0; flex-direction: column; gap: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: var(--shadow-sm); padding: 17px 18px; }
-.aggregate-group-summary { min-width: 0; }
-.aggregate-group-summary > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.aggregate-group-summary h3 { margin: 0; font-size: 15px; }
-.aggregate-group-summary > p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.aggregate-group-total { flex: 0 0 auto; text-align: right; }
-.aggregate-group-total strong, .aggregate-group-total small { display: block; }
-.aggregate-group-total strong { font-size: 17px; font-variant-numeric: tabular-nums; line-height: 1; }
-.aggregate-group-total small { margin-top: 4px; color: var(--muted); font-size: 11px; font-weight: 500; }
-.aggregate-group-metrics { display: flex; flex-wrap: wrap; gap: 5px 14px; margin-top: 10px; color: var(--muted); font-size: 11px; }
-.aggregate-group-metrics strong { color: #344054; font-variant-numeric: tabular-nums; }
-.aggregate-group-metrics .group-rise strong { color: var(--green); }
-.aggregate-group-metrics .group-fall strong { color: var(--accent); }
-.aggregate-group-items { min-width: 0; }
-.aggregate-group-label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
-.aggregate-group-items > div { display: flex; align-content: flex-start; flex-wrap: wrap; gap: 6px; }
-.aggregate-group-items button, .aggregate-group-items > div > span { display: inline-flex; min-height: 30px; align-items: center; gap: 5px; border: 1px solid #d9dee7; border-radius: 5px; background: #f8fafc; color: #344054; padding: 5px 8px; font-size: 12px; line-height: 1.35; }
-.aggregate-group-items button:hover { border-color: #98a2b3; background: #fff; color: var(--accent); }
-.aggregate-group-items button { cursor: pointer; }
-.aggregate-group-items > div > span.aggregate-group-static { border-color: #e7eaf0; background: #fafbfc; color: #667085; }
-.aggregate-group-items small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.aggregate-group-items .aggregate-group-empty { border-style: dashed; color: var(--muted); }
+.aggregate-group-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.aggregate-group-card {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  padding: 14px 18px 14px 0;
+  border-top: 1px solid var(--divider);
+}
+.aggregate-group-card:nth-child(even) { border-left: 1px solid var(--divider); padding-right: 0; padding-left: 18px; }
+.aggregate-group-heading, .aggregate-group-title, .aggregate-group-metrics {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.aggregate-group-heading { color: var(--muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.aggregate-group-title { gap: 4px 10px; }
+.aggregate-group-title h3 { margin: 0; color: var(--ink); font-size: 15px; line-height: 1.45; }
+.aggregate-group-total { border-left: 1px solid var(--line); padding-left: 10px; line-height: 1; white-space: nowrap; }
+.aggregate-group-total strong { color: var(--ink); font-size: var(--font-body); font-weight: 650; }
+.aggregate-group-metrics span { white-space: nowrap; }
+.aggregate-group-metrics strong:not(.up, .down) { color: var(--text); }
+.aggregate-group-summary p { margin: 4px 0 0; color: var(--muted); font-size: var(--font-caption); }
+.aggregate-group-items { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin-top: 10px; }
+.aggregate-group-items button, .aggregate-group-static {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--soft);
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: var(--font-caption);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.aggregate-group-items button:hover, .aggregate-group-items button:focus-visible { border-color: var(--selection-border); background: var(--selection); color: var(--accent); }
+.aggregate-group-items small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aggregate-group-static, .aggregate-group-empty { color: var(--muted); font-size: var(--font-caption); }
 .aggregate-group-expand { display: none; }
-.aggregate-group-list.embedded { align-items: stretch; gap: 0; }
-.aggregate-group-list.embedded .aggregate-group-card { border: 0; border-bottom: 1px solid #edf0f3; border-radius: 0; background: transparent; box-shadow: none; padding: 18px 18px 18px 0; }
-.aggregate-group-list.embedded .aggregate-group-card:nth-child(even) { border-left: 1px solid #edf0f3; padding-right: 0; padding-left: 18px; }
-.aggregate-group-list.embedded .aggregate-group-card:nth-last-child(-n+2) { border-bottom: 0; }
 @media (max-width: 860px) {
-  .aggregate-group-list { grid-template-columns: 1fr; }
-  .aggregate-group-list.embedded .aggregate-group-card,
-  .aggregate-group-list.embedded .aggregate-group-card:nth-child(even) { border-left: 0; border-bottom: 1px solid #edf0f3; padding-right: 0; padding-left: 0; }
-  .aggregate-group-list.embedded .aggregate-group-card:last-child { border-bottom: 0; }
+  .aggregate-group-list { grid-template-columns: minmax(0, 1fr); }
+  .aggregate-group-card, .aggregate-group-card:nth-child(even) { border-left: 0; padding-inline: 0; }
 }
 @media (max-width: 680px) {
-  .aggregate-group-card { gap: 13px; padding: 15px 14px; }
-  .aggregate-group-summary > header { align-items: center; }
-  .aggregate-group-total { display: flex; align-items: baseline; gap: 5px; }
-  .aggregate-group-total small { margin-top: 0; }
+  .aggregate-group-card { padding-block: 12px; }
+  .aggregate-group-metrics { column-gap: 10px; }
+  .aggregate-group-items button, .aggregate-group-static { min-height: 34px; }
   .aggregate-group-list:not(.mobile-expanded) .aggregate-group-card:nth-of-type(n+5) { display: none; }
-  .aggregate-group-expand { display: flex; min-height: 38px; align-items: center; justify-content: center; gap: 6px; border: 1px solid #d7dee7; border-radius: 6px; background: #fff; color: #475467; font-size: 12px; font-weight: 650; }
-  .aggregate-group-expand:hover { border-color: #98a2b3; color: var(--accent); }
+  .aggregate-group-expand { display: flex; min-height: 38px; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 650; }
+  .aggregate-group-expand:hover { border-color: var(--control-hover); color: var(--accent); }
   .aggregate-group-expand svg { transition: transform 160ms ease; }
   .aggregate-group-expand svg.expanded { transform: rotate(180deg); }
+}
+@media (max-width: 380px) {
+  .aggregate-group-heading { column-gap: 10px; }
+  .aggregate-group-title { column-gap: 8px; }
+  .aggregate-group-total { padding-left: 8px; }
+  .aggregate-group-metrics.with-coverage { display: contents; }
 }
 </style>

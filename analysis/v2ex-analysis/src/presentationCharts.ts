@@ -17,22 +17,23 @@ export type PresentationChartSpec = {
 type ChartContext = { nodeLabel?: (node: string) => string }
 export type PresentationChartHandle = { resize: () => void; dispose: () => void }
 
-const palette = ["#316bd4", "#c66624", "#08796c", "#8053ad", "#bd466e", "#657482"]
+const palette = [chartTheme.primary, chartTheme.orange, chartTheme.teal, chartTheme.purple, "#bd466e", "#657482"]
 const namedColors: Record<string, string> = {
   "新增成员": overviewLaneColors[0], "帖子": overviewLaneColors[1], "评论": overviewLaneColors[2],
-  "前五年": "#91a7bf", "后五年": "#2763c6", "jobs": "#8053ad", "create": "#08796c",
-  "AI": "#d94841", "ChatGPT": "#d77a36", "GPT": "#c45a1d", "模型": "#8857aa",
-  "DeepSeek": "#21877c", "Cursor": "#b2762d", "Claude Code": "#8857aa",
-  "Claude": "#245cc1", "Gemini": "#8743b3", "Kimi": "#bd3c68", "Qwen": "#59697e", "GLM": "#968015",
-  "Agent": "#316bd4", "大模型": "#bd5b28", "Codex": "#3678b5", "Python": "#3678b5", "Java": "#d77a36",
-  "黄金": "#aa630c", "A股": "#c94141", "美股": "#316bd4", "基金": "#08796c",
-  "招聘": "#21877c", "面试": "#3678b5", "裁员": "#d94841", "失业": "#8857aa",
-  "投资与经济": "#3678b5", "加密与 Web3": "#d77a36",
-  "买房": "#3678b5", "房价": "#d77a36", "房贷": "#8857aa", "租房": "#21877c",
-  "拼车": "#0891a0", "订阅": "#8857aa", "88vip": "#b2762d",
+  "前五年": "#91a7bf", "后五年": chartTheme.primary, "jobs": chartTheme.purple, "create": chartTheme.teal,
+  "AI": chartTheme.coral, "ChatGPT": chartTheme.orange, "GPT": "#c45a1d", "模型": chartTheme.purple,
+  "DeepSeek": chartTheme.teal, "Cursor": "#b2762d", "Claude Code": chartTheme.purple,
+  "Claude": "#245cc1", "Gemini": "#8743b3", "Kimi": "#bd3c68", "Qwen": chartTheme.axis, "GLM": "#968015",
+  "Agent": chartTheme.primary, "大模型": "#bd5b28", "Codex": chartTheme.primary, "Python": chartTheme.primary, "Java": chartTheme.orange,
+  "黄金": "#aa630c", "A股": chartTheme.coral, "美股": chartTheme.primary, "基金": chartTheme.teal,
+  "招聘": chartTheme.teal, "面试": chartTheme.primary, "裁员": chartTheme.coral, "失业": chartTheme.purple,
+  "投资与经济": chartTheme.primary, "加密与 Web3": chartTheme.orange,
+  "买房": chartTheme.primary, "房价": chartTheme.orange, "房贷": chartTheme.purple, "租房": chartTheme.teal,
+  "拼车": "#0891a0", "订阅": chartTheme.purple, "88vip": "#b2762d",
 }
 
 function seriesColors(spec: PresentationChartSpec) {
+  if (spec.series.length === 1) return [chartTheme.primary]
   const used = new Set<string>()
   return spec.series.map((item, index) => {
     const preferred = namedColors[item.name] || palette[index % palette.length]
@@ -120,7 +121,7 @@ function markLines(spec: PresentationChartSpec, compact: boolean) {
   if (!annotations.length && spec.unit !== "指数") return undefined
   return {
     silent: true, symbol: ["none", "none"], z: 1,
-    lineStyle: { color: "#a5aeb9", type: "dashed", width: 1 },
+    lineStyle: { color: chartTheme.pointer, type: "dashed", width: 1 },
     label: { color: chartTheme.axis, fontSize: 12, formatter: "{b}", position: "end", rotate: 0, distance: 8 },
     data: [
       ...annotations.map(item => ({
@@ -157,7 +158,7 @@ function lineOptions(chart: DashboardChart, spec: PresentationChartSpec, context
   return {
     color: colors,
     tooltip: { trigger: "axis", confine: true, formatter: tooltip(spec, context), textStyle: { fontSize: 13 } },
-    legend: { show: names.length > 1, bottom: 0, left: "center", width: width - 8, type: "plain", itemWidth: dense ? 14 : 20, itemHeight: 3, itemGap: dense ? 9 : 18, textStyle: { color: "#475467", fontSize }, selectedMode: true },
+    legend: { show: names.length > 1, bottom: 0, left: "center", width: width - 8, type: "plain", itemWidth: dense ? 14 : 20, itemHeight: 3, itemGap: dense ? 9 : 18, textStyle: { color: chartTheme.text, fontSize }, selectedMode: true },
     grid: { left: compact ? 49 : 65, right: compact ? 24 : 32, top: 42, bottom: legend + 48 },
     xAxis: categoryAxis(spec.categories, width - (compact ? 100 : 150), false, fontSize),
     yAxis: valueAxis(mobilePeaks ? "" : spec.axis_name || "帖子数", spec.unit, fontSize),
@@ -193,11 +194,11 @@ function monthlyOptions(chart: DashboardChart, spec: PresentationChartSpec) {
     } },
     yAxis: valueAxis(spec.axis_name || "发帖量"),
     series: [{ type: "bar", name: item.name, barWidth: compact ? "100%" : "78%",
-      itemStyle: { color: "#477bd2" }, emphasis: { itemStyle: { color: "#13449f" } },
+      itemStyle: { color: chartTheme.primary }, emphasis: { itemStyle: { color: chartTheme.highlight } },
       data: item.values.map((value, i) => spec.categories[i] !== item.highlight?.category ? value : {
-        value, itemStyle: { color: "#c65a22" },
+        value, itemStyle: { color: chartTheme.highlight },
         label: { show: true, position: "top", distance: 8, padding: [4, 6], backgroundColor: "#fff",
-          fontWeight: 600, fontSize: compact ? 12 : 14, color: "#a64719", formatter: item.highlight.label,
+          fontWeight: 600, fontSize: compact ? 12 : 14, color: chartTheme.highlight, formatter: item.highlight.label,
           align: i < item.values.length * 0.3 ? "left" : i > item.values.length * 0.7 ? "right" : "center" },
       }),
     }],
@@ -275,15 +276,15 @@ function barOptions(chart: DashboardChart, spec: PresentationChartSpec, context:
       max: spec.axis_max, splitNumber: keyword ? 3 : compact ? 2 : 4,
       nameLocation: "middle", nameGap: 32, nameTextStyle: { align: "center", color: chartTheme.axis, fontSize },
     },
-    yAxis: { type: "category", inverse: true, data: categories, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: "#344054", fontSize, width: labelWidth, overflow: "break", lineHeight: 18 } },
+    yAxis: { type: "category", inverse: true, data: categories, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: chartTheme.text, fontSize, width: labelWidth, overflow: "break", lineHeight: 18 } },
     series: spec.series.map((item, index) => ({
       name: item.name, type: "bar", barMaxWidth: grouped ? 16 : 28, barMinHeight: 3, barGap: "30%", data: item.values,
       itemStyle: {
-        color: keyword ? ({ dataIndex }: { dataIndex: number }) => dataIndex === 0 ? "#2763c6" : "#91a7bf"
-          : grouped ? colors[index] : "#3678b5",
+        color: keyword ? ({ dataIndex }: { dataIndex: number }) => dataIndex === 0 ? chartTheme.primary : "#91a7bf"
+          : grouped ? colors[index] : chartTheme.primary,
         borderRadius: [0, 3, 3, 0],
       },
-      label: { show: true, position: "right", color: "#475467", fontSize, formatter: (params: any) => displayValue(Number(params.value), spec.unit) },
+      label: { show: true, position: "right", color: chartTheme.text, fontSize, formatter: (params: any) => displayValue(Number(params.value), spec.unit) },
       emphasis: { disabled: true },
     })),
   }

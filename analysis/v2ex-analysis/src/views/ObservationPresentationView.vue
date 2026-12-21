@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { ArrowRight, ChevronLeft, ChevronRight, List, Maximize2, Minimize2, Search, X } from "@lucide/vue"
+import BrandMark from "../components/BrandMark.vue"
 import PresentationRanking from "../components/PresentationRanking.vue"
 import type { PresentationChartHandle, PresentationChartSpec } from "../presentationCharts"
 import type { PresentationSlide } from "../types/presentation"
@@ -201,7 +202,7 @@ onBeforeUnmount(() => {
     <article v-if="slide" class="deck-stage" :data-kind="slide.type" :data-slide="slide.id" aria-labelledby="deck-title">
       <header class="deck-heading">
         <div v-if="slide.type !== 'cover'" class="deck-eyebrow">{{ slide.eyebrow }}</div>
-        <h2 id="deck-title" :class="{ 'deck-brand': slide.type === 'cover' }"><img v-if="slide.type === 'cover'" src="/favicon.svg" alt="" />{{ slide.title }}</h2>
+        <h2 id="deck-title" :class="{ 'deck-brand': slide.type === 'cover' }"><BrandMark v-if="slide.type === 'cover'" />{{ slide.title }}</h2>
         <p>{{ slide.summary }}</p>
       </header>
 
@@ -273,7 +274,7 @@ onBeforeUnmount(() => {
                 <h3>{{ item.title }}</h3><p>{{ item.text }}</p>
                 <div v-if="slide.type === 'explore'" class="deck-routes">
                   <a v-for="route in [item, ...(item.related || [])]" :key="route.href" :href="route.href">
-                    {{ route.link }}<ArrowRight :size="15" />
+                    {{ route.link }}<ArrowRight :size="16" />
                   </a>
                 </div>
                 <div v-else-if="item.bars?.length" class="deck-comparison">
@@ -285,7 +286,7 @@ onBeforeUnmount(() => {
                 </div>
               </li>
             </ol>
-            <div v-if="slide.type === 'explore'" class="deck-search-row"><button type="button" class="deck-search" aria-label="打开全站搜索" @click="openSearch"><Search :size="22" /><span>搜索看板数据</span><ArrowRight :size="20" /></button><p>覆盖已收录的话题、标题关键词、节点和部分活跃成员。</p></div>
+            <div v-if="slide.type === 'explore'" class="deck-search-row"><button type="button" class="deck-search" aria-label="打开全站搜索" @click="openSearch"><Search :size="20" /><span>搜索看板数据</span><ArrowRight :size="20" /></button><p>覆盖已收录的话题、标题关键词、节点和部分活跃成员。</p></div>
           </div>
 
           <div v-if="slide.post_layout === 'strip' && slide.posts?.length" class="deck-examples">

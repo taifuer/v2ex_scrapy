@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
-import { CalendarRange, ChevronDown, SlidersHorizontal } from "@lucide/vue"
+import { CalendarRange, ChevronDown } from "@lucide/vue"
 import ComparisonSelect from "./components/ComparisonSelect.vue"
 import DashboardFooter from "./components/DashboardFooter.vue"
 import DashboardHeader from "./components/DashboardHeader.vue"
@@ -22,13 +22,13 @@ import { clearJsonCache, getJson } from "./services/dataClient"
 import { activityGrid, weekdays } from "./utils/activity"
 import { aggregateItemDisplayMinimum } from "./utils/aggregateGroups"
 import { renderDetailTrend, type TrendMetric } from "./utils/detailTrend"
-import { paginationItems } from "./utils/pagination"
+import RankingPagination from "./components/RankingPagination.vue"
 import { hasComparison, momentumRankings, periodDelta, previousWindow, shiftMonth, yearWindows } from "./utils/periodAnalysis"
 import { memberYearData, type MemberWindows } from "./utils/memberWindows"
 import { createChartRegistry } from "./utils/chartRegistry"
 import { chartTooltip, escapeHtml } from "./utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "./utils/representativeComments"
-import { clearLegendHoverAfterSelection, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "./utils/chartLayout"
+import { clearLegendHoverAfterSelection, heatmapLabelLayout, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "./utils/chartLayout"
 import { scrollToSection } from "./utils/scroll"
 import { stageHotspotsForRange } from "./utils/stageHotspots"
 import { formatCommentContent, formatDateTime, formatKnownNumber, formatNumber, formatPostShare } from "./utils/format"
@@ -41,7 +41,10 @@ import {
   safeTagParam,
 } from "./utils/dashboardUrl"
 import type { DashboardChart } from "./chartRuntime"
-import { categoricalColors, chartTheme, comparisonColors, heatmapColors, heatmapText, overviewLaneColors } from "./chartTheme"
+import {
+  categoricalColors, chartTheme, comparisonColors, engagementColors, heatmapColors,
+  heatmapEmphasis, heatmapSliderStyle, heatmapText, overviewLaneColors,
+} from "./chartTheme"
 import type {
   CommunityView, ContentView, Grain, InteractionRanking, MemberConcentrationLimit, MemberConcentrationRow,
   MemberDirectionActivity, MemberDirectionDimension, MemberEvolutionMetric, OverviewView,
@@ -324,7 +327,7 @@ type LineDefinition = {
   suffix?: string
   secondaryData?: number[]
   secondarySuffix?: string
-  areaColor?: string
+  areaOpacity?: number
 }
 
 type OverviewLaneDefinition = {
@@ -438,7 +441,7 @@ function renderLineChart(
           opacity: secondary ? 0.78 : 1,
         },
         itemStyle: { color: definition.color, opacity: secondary ? 0.78 : 1 },
-        areaStyle: definition.areaColor ? { color: definition.areaColor } : undefined,
+        areaStyle: definition.areaOpacity ? { color: definition.color, opacity: definition.areaOpacity } : undefined,
         emphasis: { focus: "series", lineStyle: { width: secondary ? 2.8 : 4, opacity: 1 } },
         markLine: index === 0 ? events.lines() : undefined,
       }
@@ -1209,9 +1212,6 @@ const displayedTopComments = computed(() => engagement.value.top_comments.slice(
   commentRankingPage.value * rankingPageSize,
 ))
 
-const postPaginationItems = computed(() => paginationItems(postRankingPage.value, postPageCount.value))
-const commentPaginationItems = computed(() => paginationItems(commentRankingPage.value, commentPageCount.value))
-
 const memberWindows = shallowRef<Record<string, MemberWindows>>({})
 async function ensureMemberWindows() {
   if (grain.value !== "year") return
@@ -1424,12 +1424,7 @@ function heatmapDataZoom(periods: string[], element: HTMLElement, visibleLimit?:
       bottom: 8,
       brushSelect: false,
       showDetail: false,
-      borderColor: "#d9dee7",
-      backgroundColor: "#f7f8fa",
-      fillerColor: "rgba(47, 143, 131, 0.18)",
-      handleStyle: { color: "#ffffff", borderColor: "#667085" },
-      moveHandleStyle: { color: "#667085" },
-      selectedDataBackground: { lineStyle: { color: "#2f8f83" }, areaStyle: { color: "#b9d8d0" } },
+      ...heatmapSliderStyle,
     },
   ]
 }
@@ -1679,10 +1674,6 @@ const topicDetailPostPageCount = computed(() => Math.max(1, Math.ceil(topicDetai
 const displayedTopicDetailPosts = computed(() => topicDetailPosts.value.slice(
   (topicDetailPostPage.value - 1) * rankingPageSize,
   topicDetailPostPage.value * rankingPageSize,
-))
-const topicDetailPostPaginationItems = computed(() => paginationItems(
-  topicDetailPostPage.value,
-  topicDetailPostPageCount.value,
 ))
 const displayedMemberPosts = computed(() => (
   selectedMemberProfile.value?.posts || []
@@ -2284,8 +2275,8 @@ function renderOverviewParticipation() {
 function renderPostResponseIntensity() {
   const periods = selectedMetrics.value.map((item) => item.period)
   renderLineChart("post-response-intensity", periods, [
-    { name: "平均回复", data: selectedMetrics.value.map((item) => item.topic_count ? item.reply_count / item.topic_count : 0), color: "#0f766e" },
-    { name: "零回复率", data: selectedMetrics.value.map((item) => item.topic_count ? item.zero_reply_count / item.topic_count * 100 : 0), color: "#8c7a68", role: "secondary", yAxisIndex: 1, suffix: "%" },
+    { name: "平均回复", data: selectedMetrics.value.map((item) => item.topic_count ? item.reply_count / item.topic_count : 0), color: chartTheme.primary },
+    { name: "零回复率", data: selectedMetrics.value.map((item) => item.topic_count ? item.zero_reply_count / item.topic_count * 100 : 0), color: chartTheme.secondary, role: "secondary", yAxisIndex: 1, suffix: "%" },
   ], [{ name: "平均回复" }, { name: "零回复率 (%)" }])
 }
 
@@ -2309,7 +2300,7 @@ function renderHeatmap() {
     xAxis: { type: "category", data: hours, axisLabel: { color: chartTheme.axis, fontSize: 11 }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
     yAxis: { type: "category", data: weekdays, inverse: true, axisLabel: { color: chartTheme.axis, fontSize: 12 }, axisLine: { lineStyle: { color: chartTheme.axisLine } } },
     visualMap: { show: false, min: 0, max: maxValue, dimension: 2, inRange: { color: heatmapColors } },
-    series: [{ name: label, type: "heatmap", data, itemStyle: { borderColor: "#fff", borderWidth: 1 }, emphasis: { itemStyle: { borderColor: chartTheme.primary, borderWidth: 2 } } }],
+    series: [{ name: label, type: "heatmap", data, itemStyle: { borderColor: "#fff", borderWidth: 1 }, emphasis: { itemStyle: { borderColor: chartTheme.ink, borderWidth: 2 } } }],
   } as any, true)
 }
 
@@ -2369,7 +2360,7 @@ function renderTopicEvolution() {
       position: "top",
       axisTick: { alignWithLabel: true },
       axisLabel: { interval: 0, fontSize: 11, color: chartTheme.axis },
-      axisLine: { lineStyle: { color: "#d9dee7" } },
+      axisLine: { lineStyle: { color: chartTheme.axisLine } },
     },
     yAxis: {
       type: "category",
@@ -2399,10 +2390,10 @@ function renderTopicEvolution() {
       type: "heatmap",
       data,
       progressive: 1000,
+      labelLayout: heatmapLabelLayout,
       label: {
         show: true,
         fontSize: 11,
-        width: 78,
         overflow: "truncate",
         formatter(params: any) {
           const item = params.data?.value || []
@@ -2410,10 +2401,7 @@ function renderTopicEvolution() {
         },
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
-      emphasis: {
-        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
-        label: { color: "#ffffff", fontWeight: 700 },
-      },
+      emphasis: heatmapEmphasis,
     }],
   } as any, true)
   hoveredEvolutionTag = ""
@@ -2472,8 +2460,8 @@ function renderTopicTrend() {
     }),
     showSymbol: false,
     symbolSize: 7,
-    lineStyle: { color: selectedTag.value === tag ? chartTheme.selected : categoricalColors[index], width: selectedTag.value === tag ? 3.2 : 2 },
-    itemStyle: { color: selectedTag.value === tag ? chartTheme.selected : categoricalColors[index] },
+    lineStyle: { color: categoricalColors[index], width: selectedTag.value === tag ? 3.2 : 2 },
+    itemStyle: { color: categoricalColors[index] },
     emphasis: { focus: "series", lineStyle: { width: 4 } },
   }))
   topicTrendChart.setOption({
@@ -2484,7 +2472,7 @@ function renderTopicTrend() {
       trigger: "axis",
       confine: true,
       enterable: true,
-      axisPointer: { type: "line", lineStyle: { color: "#98a2b3", width: 1 } },
+      axisPointer: { type: "line", lineStyle: { color: chartTheme.pointer, width: 1 } },
       formatter(params: any[]) {
         const items = [...params].sort((a, b) => Number(b.value) - Number(a.value))
         const values = items.map((item) => {
@@ -2502,7 +2490,7 @@ function renderTopicTrend() {
       boundaryGap: false,
       data: topicBuckets.value,
       axisLabel: timeAxisLabel(),
-      axisLine: { lineStyle: { color: "#d9dee7" } },
+      axisLine: { lineStyle: { color: chartTheme.axisLine } },
     },
     yAxis: {
       type: "value",
@@ -2510,7 +2498,7 @@ function renderTopicTrend() {
       min: 0,
       nameTextStyle: { color: chartTheme.axis, fontSize: 12 },
       axisLabel: { color: chartTheme.axis, fontSize: 11 },
-      splitLine: { lineStyle: { color: "#edf0f3" } },
+      splitLine: { lineStyle: { color: chartTheme.gridLine } },
     },
     series,
   } as any, true)
@@ -2526,7 +2514,7 @@ function renderSelectedTopicTrend() {
   if (!chart) return
   const totals = periodsByBucket()
   const lines = [
-    { name: selectedTag.value, detail: selectedTagDetail.value, color: chartTheme.selected },
+    { name: selectedTag.value, detail: selectedTagDetail.value, color: chartTheme.primary },
     ...comparedTags.value.map((name, i) => ({ name, detail: tagComparisonDetails.value[name], color: comparisonColors[i] })),
   ].filter(item => item.detail).map(({ name, detail, color }) => {
     const buckets = aggregateSeriesRows(detail.rows || [], 1, 2, 3)
@@ -2834,8 +2822,8 @@ function renderNodeStructure() {
     },
     series: [{
       type: "bar", data: rows.map((item) => item.count), barMaxWidth: 14,
-      itemStyle: { color: "#4e79a7" },
-      label: { show: true, position: "right", color: "#475467", fontSize: 10, formatter: (params: any) => `${rows[params.dataIndex].share.toFixed(1)}%` },
+      itemStyle: { color: chartTheme.primary },
+      label: { show: true, position: "right", color: chartTheme.text, fontSize: 10, formatter: (params: any) => `${rows[params.dataIndex].share.toFixed(1)}%` },
       labelLayout: { hideOverlap: true },
     }],
   } : {
@@ -2845,8 +2833,8 @@ function renderNodeStructure() {
     yAxis: { type: "value", name: "帖子数", min: 0, axisLabel: { color: chartTheme.axis, fontSize: 11 }, splitLine: { lineStyle: { color: chartTheme.gridLine } } },
     series: [{
       type: "bar", data: rows.map((item) => item.count), barMaxWidth: 38,
-      itemStyle: { color: "#4e79a7" },
-      label: { show: true, position: "top", color: "#475467", fontSize: 11, formatter: (params: any) => `${rows[params.dataIndex].share.toFixed(1)}%` },
+      itemStyle: { color: chartTheme.primary },
+      label: { show: true, position: "top", color: chartTheme.text, fontSize: 11, formatter: (params: any) => `${rows[params.dataIndex].share.toFixed(1)}%` },
       labelLayout: { hideOverlap: true },
     }],
   } as any, true)
@@ -2887,9 +2875,9 @@ function renderMemberTrend() {
   const values = aggregateNumericRows(community.value.rows, [1, 2, 3])
   const periods = [...values.keys()].sort()
   renderLineChart("member-trend", periods, [
-    { name: "新增成员", data: periods.map((period) => values.get(period)![0]), color: categoricalColors[0] },
-    { name: "发帖用户", data: periods.map((period) => values.get(period)![1]), color: categoricalColors[1] },
-    { name: "评论用户", data: periods.map((period) => values.get(period)![2]), color: categoricalColors[2] },
+    { name: "新增成员", data: periods.map((period) => values.get(period)![0]), color: overviewLaneColors[0] },
+    { name: "发帖用户", data: periods.map((period) => values.get(period)![1]), color: overviewLaneColors[1] },
+    { name: "评论用户", data: periods.map((period) => values.get(period)![2]), color: overviewLaneColors[2] },
   ], [{ name: grain.value === "month" ? "每月人数" : "年度月份人数之和" }])
 }
 
@@ -2907,8 +2895,8 @@ function renderMemberProfileTrend() {
     periodOptions.value.filter(inRange).map(bucketFor),
   )].sort()
   renderLineChart("member-profile-trend", periods, [
-    { name: "发帖", data: periods.map((period) => values.get(period)?.[0] || 0), color: "#2563eb" },
-    { name: "评论", data: periods.map((period) => values.get(period)?.[1] || 0), color: "#d94841", yAxisIndex: 1 },
+    { name: "发帖", data: periods.map((period) => values.get(period)?.[0] || 0), color: chartTheme.primary },
+    { name: "评论", data: periods.map((period) => values.get(period)?.[1] || 0), color: chartTheme.coral, yAxisIndex: 1 },
   ], [{ name: "帖子数" }, { name: "评论数" }])
 }
 
@@ -2948,7 +2936,7 @@ function renderMemberEvolution() {
       formatter(params: any) {
         const item = params.data?.value || []
         const action = hasMemberProfile(item[3]) ? "点击查看成员详情" : "点击查看成员范围说明"
-        return `${escapeHtml(item[4])} · 第 ${item[5]} 名<br><strong>${escapeHtml(item[3])}</strong><br>${metricLabels[memberEvolutionMetric.value]} ${formatNumber(item[2])}<br><span style="color:#667085">${action}</span>`
+        return `${escapeHtml(item[4])} · 第 ${item[5]} 名<br><strong>${escapeHtml(item[3])}</strong><br>${metricLabels[memberEvolutionMetric.value]} ${formatNumber(item[2])}<br><span style="color:var(--muted)">${action}</span>`
       },
     },
     grid: rankHeatmapGrid(element),
@@ -2980,18 +2968,15 @@ function renderMemberEvolution() {
       type: "heatmap",
       data,
       progressive: 500,
+      labelLayout: heatmapLabelLayout,
       label: {
         show: true,
         fontSize: 11,
-        width: 78,
         overflow: "truncate",
         formatter: (params: any) => params.data?.value?.[3] || "",
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
-      emphasis: {
-        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
-        label: { color: "#ffffff", fontWeight: 700 },
-      },
+      emphasis: heatmapEmphasis,
     }],
   } as any, true)
 
@@ -3060,7 +3045,7 @@ function renderMemberDirection() {
       formatter(params: any) {
         const item = params.data?.value || []
         const action = memberDirectionDimension.value !== "nodes" || hasNodeDetail(item[7])
-          ? `<br><span style="color:#667085">点击查看${dimensionLabel}详情</span>`
+          ? `<br><span style="color:var(--muted)">点击查看${dimensionLabel}详情</span>`
           : ""
         return `${escapeHtml(item[6])} · 第 ${Number(item[1]) + 1} 名<br><strong>${escapeHtml(item[3])}</strong><br>涉及 ${formatNumber(item[4])} / ${formatNumber(item[5])} 个${activityLabel}<br>占比 ${Number(item[2]).toFixed(1)}%${action}`
       },
@@ -3094,18 +3079,15 @@ function renderMemberDirection() {
       type: "heatmap",
       data,
       progressive: 500,
+      labelLayout: heatmapLabelLayout,
       label: {
         show: true,
         fontSize: 11,
-        width: 94,
         overflow: "truncate",
         formatter: (params: any) => params.data?.value?.[3] || "",
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
-      emphasis: {
-        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
-        label: { color: "#ffffff", fontWeight: 700 },
-      },
+      emphasis: heatmapEmphasis,
     }],
   } as any, true)
   hoveredMemberDirectionItem = ""
@@ -3145,7 +3127,7 @@ function renderMemberRoles() {
     ratio: row[0] ? row[1] / row[0] : 0,
   }))
   renderLineChart("member-roles", values.map((item: any) => item.period), [
-    { name: "评论用户/发帖用户", data: values.map((item: any) => item.ratio), color: "#0f766e", areaColor: "rgba(15,118,110,0.12)" },
+    { name: "评论用户/发帖用户", data: values.map((item: any) => item.ratio), color: chartTheme.primary, areaOpacity: 0.06 },
   ], [{ name: "人数比" }])
 }
 
@@ -3163,13 +3145,13 @@ function renderMemberConcentration() {
     {
       name: "发帖占比",
       data: rows.map((row) => row[2] ? row[topicValueIndex] / row[2] * 100 : 0),
-      color: categoricalColors[1],
+      color: chartTheme.primary,
       suffix: "%",
     },
     {
       name: "评论占比",
       data: rows.map((row) => row[6] ? row[commentValueIndex] / row[6] * 100 : 0),
-      color: categoricalColors[2],
+      color: chartTheme.coral,
       suffix: "%",
     },
   ], [{ name: "占比", suffix: "%" }])
@@ -3182,7 +3164,7 @@ function renderEngagementVolume() {
   renderOverviewMetricGroup("engagement-volume", periods, labels.map((label, index) => ({
     name: label,
     data: periods.map((period) => values.get(period)![index]),
-    color: categoricalColors[index],
+    color: engagementColors[index],
     unit: "次",
   })))
 }
@@ -3191,9 +3173,9 @@ function renderEngagementEfficiency() {
   const values = aggregateNumericRows(engagement.value.rows, [1, 2, 3, 4, 5, 6])
   const periods = [...values.keys()].sort()
   renderOverviewMetricGroup("engagement-efficiency", periods, [
-    { name: "收藏/千次点击", data: periods.map((period) => { const row = values.get(period)!; return row[1] ? row[2] / row[1] * 1000 : 0 }), color: categoricalColors[0], unit: "次" },
-    { name: "感谢/千次回复", data: periods.map((period) => { const row = values.get(period)!; return row[5] ? row[3] / row[5] * 1000 : 0 }), color: categoricalColors[1], unit: "次" },
-    { name: "投票/千帖", data: periods.map((period) => { const row = values.get(period)!; return row[0] ? row[4] / row[0] * 1000 : 0 }), color: categoricalColors[2], unit: "次" },
+    { name: "收藏/千次点击", data: periods.map((period) => { const row = values.get(period)!; return row[1] ? row[2] / row[1] * 1000 : 0 }), color: engagementColors[0], unit: "次" },
+    { name: "感谢/千次回复", data: periods.map((period) => { const row = values.get(period)!; return row[5] ? row[3] / row[5] * 1000 : 0 }), color: engagementColors[1], unit: "次" },
+    { name: "投票/千帖", data: periods.map((period) => { const row = values.get(period)!; return row[0] ? row[4] / row[0] * 1000 : 0 }), color: engagementColors[2], unit: "次" },
   ])
 }
 
@@ -3218,7 +3200,7 @@ function aggregateLifecycleRows(rows: any[][]) {
 function renderFirstReplyTrend() {
   const values = aggregateLifecycleRows(lifecycle.value.first_reply_rows)
   const periods = [...values.keys()].sort()
-  const colors = ["#0f766e", "#2a9d8f", "#74a57f", "#d6a84b", "#c77732", "#a44a3f", "#98a2b3"]
+  const colors = [chartTheme.teal, "#2a9d8f", "#74a57f", "#d6a84b", "#c77732", "#a44a3f", chartTheme.pointer]
   const series = firstReplyOrder.map((replyBucket, index) => ({
     name: lifecycleLabels[replyBucket],
     type: "bar",
@@ -3243,7 +3225,7 @@ function renderFirstReplyTrend() {
     tooltip: { trigger: "axis", confine: true, valueFormatter: (value: any) => `${Number(value).toFixed(1)}%` },
     legend: { ...legendLayout.option, itemWidth: 16, itemHeight: 8 },
     grid: { top: 24, ...chartSides, bottom: legendLayout.gridBottom },
-    xAxis: { type: "category", data: periods, axisLabel: timeAxisLabel(), axisLine: { lineStyle: { color: "#d9dee7" } } },
+    xAxis: { type: "category", data: periods, axisLabel: timeAxisLabel(), axisLine: { lineStyle: { color: chartTheme.axisLine } } },
     yAxis: { type: "value", name: "帖子占比 (%)", min: 0, max: 100, axisLabel: { color: chartTheme.axis, fontSize: 11 }, splitLine: { lineStyle: { color: chartTheme.gridLine } } },
     series,
   } as any, true)
@@ -3847,9 +3829,8 @@ onBeforeUnmount(() => {
       aria-label="全局时间筛选"
     >
       <button class="mobile-filter-summary" type="button" :aria-expanded="filterExpanded" @click="filterExpanded = !filterExpanded">
-        <CalendarRange :size="17" aria-hidden="true" />
+        <CalendarRange :size="16" aria-hidden="true" />
         <strong>{{ filterSummary }}</strong>
-        <SlidersHorizontal :size="16" aria-hidden="true" />
         <ChevronDown class="mobile-filter-chevron" :class="{ expanded: filterExpanded }" :size="16" aria-hidden="true" />
       </button>
       <PeriodSelect v-model="fromPeriod" label="开始月份" :periods="fromPeriodOptions" :incomplete-periods="incompletePeriods" :incomplete-labels="incompletePeriodOptionLabels" :latest-first="false" />
@@ -4021,17 +4002,9 @@ onBeforeUnmount(() => {
                 </dl>
               </article>
               <div v-if="!topicDetailPosts.length" class="empty-state compact-empty">所选时间范围内没有该话题的代表帖子。</div>
-              <footer v-else-if="topicDetailPosts.length > rankingPageSize" class="ranking-pagination detail-pagination">
-                <span>共 {{ formatNumber(topicDetailPosts.length) }} 帖 · 第 {{ topicDetailPostPage }} / {{ topicDetailPostPageCount }} 页</span>
-                <nav aria-label="话题代表帖子分页">
-                  <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="topicDetailPostPage <= 1" @click="topicDetailPostPage--">‹</button>
-                  <template v-for="item in topicDetailPostPaginationItems" :key="item">
-                    <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === topicDetailPostPage }" :aria-current="item === topicDetailPostPage ? 'page' : undefined" @click="topicDetailPostPage = item">{{ item }}</button>
-                    <span v-else class="pagination-gap" aria-hidden="true">…</span>
-                  </template>
-                  <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="topicDetailPostPage >= topicDetailPostPageCount" @click="topicDetailPostPage++">›</button>
-                </nav>
-              </footer>
+              <RankingPagination v-else-if="topicDetailPosts.length > rankingPageSize" class="detail-pagination" v-model="topicDetailPostPage"
+                :page-count="topicDetailPostPageCount" label="话题代表帖子分页"
+                :summary="`共 ${formatNumber(topicDetailPosts.length)} 帖`" />
             </div>
           </section>
           <RepresentativeComments
@@ -4224,8 +4197,6 @@ onBeforeUnmount(() => {
       :comment-page="commentRankingPage"
       :post-page-count="postPageCount"
       :comment-page-count="commentPageCount"
-      :post-pagination-items="postPaginationItems"
-      :comment-pagination-items="commentPaginationItems"
       :ranking-page-size="rankingPageSize"
       :top-posts-length="topInteractionPosts.length"
       @update:interaction-ranking="interactionRanking = $event"

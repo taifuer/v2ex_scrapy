@@ -7,7 +7,7 @@ import SearchSelect from "../components/SearchSelect.vue"
 import { formatDateTime, formatKnownNumber, formatNumber } from "../utils/format"
 import RankedColumns from "../components/RankedColumns.vue"
 import TrendDataTable from "../components/TrendDataTable.vue"
-import { paginationItems } from "../utils/pagination"
+import RankingPagination from "../components/RankingPagination.vue"
 import type {
   RankedColumn, RankedItem, RepresentativeComment, RepresentativeCommentSummary,
   RepresentativePost, SearchOption,
@@ -51,7 +51,6 @@ const postSource = computed<RepresentativePost[]>(() => props.selectedPeriod
   : props.detail?.posts || [])
 const postCount = computed(() => postSource.value.length)
 const postPageCount = computed(() => Math.max(1, Math.ceil(postCount.value / pageSize)))
-const postPaginationItems = computed(() => paginationItems(postPage.value, postPageCount.value))
 const posts = computed<RepresentativePost[]>(() => postSource.value.slice(
   (postPage.value - 1) * pageSize,
   postPage.value * pageSize,
@@ -150,17 +149,9 @@ onMounted(() => emit("ready"))
               </dl>
             </article>
             <p v-if="!postSource.length" class="empty-state compact-empty">{{ node === 'promotions' ? '代表帖子榜排除推广节点。' : '该节点在所选时间范围内暂无代表帖子。' }}</p>
-            <footer v-else-if="postCount > pageSize" class="ranking-pagination detail-pagination">
-              <span>共 {{ formatNumber(postCount) }} 帖 · 第 {{ postPage }} / {{ postPageCount }} 页</span>
-              <nav aria-label="节点代表帖子分页">
-                <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="postPage <= 1" @click="postPage--">‹</button>
-                <template v-for="item in postPaginationItems" :key="item">
-                  <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === postPage }" :aria-current="item === postPage ? 'page' : undefined" @click="postPage = item">{{ item }}</button>
-                  <span v-else class="pagination-gap" aria-hidden="true">…</span>
-                </template>
-                <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="postPage >= postPageCount" @click="postPage++">›</button>
-              </nav>
-            </footer>
+            <RankingPagination v-else-if="postCount > pageSize" class="detail-pagination" v-model="postPage"
+              :page-count="postPageCount" label="节点代表帖子分页"
+              :summary="`共 ${formatNumber(postCount)} 帖`" />
           </div>
         </section>
         <RepresentativeComments

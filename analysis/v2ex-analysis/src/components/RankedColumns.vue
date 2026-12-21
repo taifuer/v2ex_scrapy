@@ -47,7 +47,7 @@ function toggleColumn(key: string) {
         @click="toggleColumn(column.key)"
       >
         {{ expandedColumns.has(column.key) ? "收起至 10 项" : `展开全部 ${column.items.length} 项` }}
-        <ChevronDown :size="15" :class="{ expanded: expandedColumns.has(column.key) }" aria-hidden="true" />
+        <ChevronDown :size="16" :class="{ expanded: expandedColumns.has(column.key) }" aria-hidden="true" />
       </button>
     </section>
   </div>

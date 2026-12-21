@@ -9,6 +9,7 @@ import {
   TooltipComponent,
   VisualMapContinuousComponent,
 } from "echarts/components"
+import { LabelLayout } from "echarts/features"
 import { CanvasRenderer } from "echarts/renderers"
 import { chartTheme, dashboardFontFamily } from "./chartTheme"
 import { describeChart } from "./utils/chartAccessibility"
@@ -20,6 +21,7 @@ echarts.use([
   AriaComponent,
   DataZoomComponent,
   GridComponent,
+  LabelLayout,
   LegendPlainComponent,
   MarkLineComponent,
   TooltipComponent,
@@ -30,7 +32,11 @@ echarts.use([
 echarts.registerTheme("v2ex-dashboard", {
   textStyle: { color: chartTheme.axis, fontFamily: dashboardFontFamily, fontSize: 12 },
   legend: { textStyle: { color: chartTheme.axis, fontFamily: dashboardFontFamily, fontSize: 12 } },
-  tooltip: { textStyle: { color: "#17212f", fontFamily: dashboardFontFamily, fontSize: 12 } },
+  tooltip: {
+    textStyle: { color: chartTheme.ink, fontFamily: dashboardFontFamily, fontSize: 12 },
+    borderColor: chartTheme.axisLine, borderWidth: 1, borderRadius: 6,
+    backgroundColor: "#fff", shadowColor: "rgba(16, 32, 67, 0.12)", shadowBlur: 16, shadowOffsetY: 4,
+  },
   categoryAxis: { axisLabel: { color: chartTheme.axis, fontFamily: dashboardFontFamily, fontSize: 11 } },
   valueAxis: { axisLabel: { color: chartTheme.axis, fontFamily: dashboardFontFamily, fontSize: 11 } },
 })

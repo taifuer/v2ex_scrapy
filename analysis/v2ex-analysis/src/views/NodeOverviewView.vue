@@ -53,7 +53,7 @@ onMounted(() => emit("ready"))
         <h3>活跃上升节点</h3>
         <div v-for="(item, index) in insights.rising" :key="item.node" class="insight-row">
           <span>{{ index + 1 }}</span><button class="insight-action" @click="emit('openDetail', item.node)">{{ item.label }}</button>
-          <strong>+{{ formatNumber(item.delta) }}</strong><em>{{ formatPercent(item.growth || 0, true) }}</em>
+          <strong class="up">+{{ formatNumber(item.delta) }}</strong><em>{{ formatPercent(item.growth || 0, true) }}</em>
         </div>
         <p class="rank-note">本期至少 500 帖、上期至少 200 帖的节点，按发帖增量排序。</p>
       </article>

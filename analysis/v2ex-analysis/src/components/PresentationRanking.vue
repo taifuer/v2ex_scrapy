@@ -73,12 +73,12 @@ const maximum = computed(() => items.value[0]?.value || 1)
 .deck-entry { display: grid; gap: 5px; overflow-wrap: anywhere; }
 h3, blockquote { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; color: var(--ink); }
 h3 a { color: inherit; text-decoration: none; text-underline-offset: 4px; }
-h3 a:hover { color: var(--blue); text-decoration: underline; }
+h3 a:hover { color: var(--accent); text-decoration: underline; }
 .deck-meta, blockquote + h3 { color: var(--muted); font-size: 13px; line-height: 1.5; font-weight: 400; }
 .deck-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
-.deck-entry blockquote + h3 { color: var(--blue); }
+.deck-entry blockquote + h3 { color: var(--accent); }
 .deck-score { display: grid; grid-template-columns: 1fr 104px; align-items: center; gap: 12px; }
-.deck-track, .deck-track i { display: block; height: 8px; border-radius: 2px; background: #edf2f8; }
+.deck-track, .deck-track i { display: block; height: 8px; border-radius: 2px; background: var(--track); }
 .deck-track i { background: var(--blue); }
 .deck-rank-value { color: var(--ink); font-size: 22px; text-align: right; white-space: nowrap; }
 .deck-rank-value span { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 500; }
@@ -116,9 +116,9 @@ h3 a:hover { color: var(--blue); text-decoration: underline; }
 .deck-ranking-single { display: grid; gap: 16px; }
 .deck-case { display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
 header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
-header span { color: var(--green); font-weight: 650; }
+header span { color: var(--text); font-weight: 650; }
 time, small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.deck-case blockquote { color: #344054; font-weight: 400; }
+.deck-case blockquote { color: var(--text); font-weight: 400; }
 .deck-case p { margin: 0; color: var(--muted); }
 footer { display: grid; gap: 10px; min-width: 0; }
 small { font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }

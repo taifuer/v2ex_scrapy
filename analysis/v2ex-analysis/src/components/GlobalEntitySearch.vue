@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
             @mouseenter="activeIndex = index"
             @click="choose(result)"
           >
-            <component :is="typeIcons[result.type]" :size="17" aria-hidden="true" />
+            <component :is="typeIcons[result.type]" :size="16" aria-hidden="true" />
             <span><strong>{{ result.label }}</strong><small>{{ result.meta }}</small></span>
             <em>{{ typeLabels[result.type] }}</em>
           </button>

@@ -85,7 +85,7 @@ export function renderDetailTrend(chart: DashboardChart, totals: Map<string, num
       }),
       lineStyle: { width: k === 0 ? 3 : 2.2, color, type: comparisonDashes[k] },
       itemStyle: { color },
-      areaStyle: lines.length === 1 ? { color: "rgba(217,72,65,.08)" } : undefined,
+      areaStyle: lines.length === 1 ? { color, opacity: 0.06 } : undefined,
       emphasis: { focus: "series", lineStyle: { width: k === 0 ? 4 : 3.5 } },
     })),
   } as any, true)

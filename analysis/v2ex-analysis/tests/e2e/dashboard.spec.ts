@@ -1,7 +1,8 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
 import { readFileSync } from "node:fs"
 import { formatKnownNumber } from "../../src/utils/format"
+import { chartTheme, comparisonColors } from "../../src/chartTheme"
 
 const overviewMetadata = JSON.parse(
   readFileSync("public/dynamic-overview.json", "utf8"),
@@ -18,10 +19,40 @@ function shiftMonth(period: string, offset: number) {
 
 const nextIncompleteMonth = shiftMonth(latestCompleteMonth, 1)
 
+function linePixels(canvas: Locator, color: string) {
+  const rgb = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16))
+  return canvas.evaluate((element: HTMLCanvasElement, [r, g, b]) => {
+    // Exclude legend markers so hidden lines cannot pass the visibility check.
+    const pixels = element.getContext("2d")!.getImageData(0, 0, element.width, Math.floor(element.height * 0.78)).data
+    let count = 0
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] > 128 && Math.abs(pixels[i] - r) < 10 &&
+          Math.abs(pixels[i + 1] - g) < 10 && Math.abs(pixels[i + 2] - b) < 10) count++
+    }
+    return count
+  }, rgb)
+}
+
 test("does not present unknown interaction snapshots as zero", () => {
   expect(formatKnownNumber(-1)).toBe("未知")
   expect(formatKnownNumber(undefined)).toBe("未知")
   expect(formatKnownNumber(0)).toBe("0")
+})
+
+test("distinguishes both navigation levels without underline markers", async ({ page }) => {
+  await page.goto("/")
+  for (const selector of [".tab-list [aria-current=page]", ".subtab-list [aria-selected=true]"]) {
+    const active = page.locator(selector)
+    await expect(active).toBeVisible()
+    const styles = await active.evaluate(button => ({
+      marker: getComputedStyle(button, "::after").content,
+      fill: getComputedStyle(button).backgroundColor,
+      track: getComputedStyle(button.parentElement!).backgroundColor,
+    }))
+    expect(styles.marker).toBe("none")
+    expect(styles.fill).not.toBe("rgba(0, 0, 0, 0)")
+    expect(styles.fill).not.toBe(styles.track)
+  }
 })
 
 test("loads core views without runtime or layout errors", async ({ page }) => {
@@ -78,6 +109,8 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   await expect(page.locator(".dashboard-footer-inner").getByRole("link", { name: "邮箱", exact: true })).toHaveCount(0)
   await expect(page.locator(".dashboard-header small")).toHaveCount(0)
   const project = page.locator(".dashboard-footer").getByRole("link", { name: "GitHub 项目" })
+  await expect(project).toHaveText("")
+  await expect(page.locator(".brand-mark")).toHaveAttribute("src", "/favicon.svg")
   await expect(project).toHaveAttribute("href", "https://github.com/taifuer/v2ex_scrapy")
   await expect(project).toHaveAttribute("target", "_blank")
   await expect.poll(() => project.locator("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
@@ -141,11 +174,11 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
     color: getComputedStyle(button).color,
   }))
   expect(activePaginationStyle).toEqual({
-    background: "rgb(23, 33, 47)",
+    background: "rgb(25, 79, 186)",
     color: "rgb(255, 255, 255)",
   })
   await expect(page.locator(".interaction-ranking").getByText("榜单范围")).toHaveCount(0)
-  await expect(page.locator(".dashboard-footer-inner")).toContainText(`© ${new Date().getFullYear()}`)
+  await expect(page.locator(".dashboard-footer-inner")).toHaveText(`© ${new Date().getFullYear()} V2EX 看板`)
 
   await page.getByRole("button", { name: "观察", exact: true }).click()
   await expect(page.locator(".observation-brief h2")).toHaveText(/发帖量|社区规模/)
@@ -296,6 +329,9 @@ test("browses the data index without adding a primary navigation item", async ({
   await expect(page.locator(".tab-list button")).toHaveCount(6)
   await expect(page.locator(".catalog-type-tabs button")).toHaveCount(3)
   await expect(page.locator(".catalog-type-tabs button").first()).toContainText(String(topicCount))
+  const catalogContrast = await new AxeBuilder({ page })
+    .include(".catalog-type-tabs").withRules(["color-contrast"]).analyze()
+  expect(catalogContrast.violations).toEqual([])
   const mobileCatalog = (page.viewportSize()?.width || 0) <= 680
   await expect(page.locator(".catalog-list > button")).toHaveCount(mobileCatalog ? 60 : topicCount)
   if (mobileCatalog) {
@@ -449,7 +485,7 @@ test("filters representative posts and loads topic detail shard", async ({ page 
     await page.getByRole("button", { name: "展开其余 6 个板块", exact: true }).click()
   }
   const aiTopicGroup = page.locator("#group-trend-panel .aggregate-group-card").filter({ has: page.getByRole("heading", { name: "AI 与智能体", exact: true }) })
-  await expect(aiTopicGroup.locator(".aggregate-group-label")).toHaveText("主要话题")
+  await expect(aiTopicGroup.getByRole("group", { name: "AI 与智能体 · 主要话题" })).toBeVisible()
   await expect(aiTopicGroup.getByRole("button", { name: /^AI / })).toHaveAttribute("title", "查看话题详情")
   await expect(aiTopicGroup.getByRole("button", { name: /^智能体 [\d,]+$/ })).toBeVisible()
   await expect(aiTopicGroup).not.toContainText("主要节点")
@@ -562,6 +598,8 @@ test("loads topic detail without global topic rows or post payload", async ({ pa
   const topicComments = page.locator(".entity-representative-comments")
   await expect(topicComments.getByRole("heading", { name: "2023-03 代表评论", exact: true })).toBeVisible()
   await expect(topicComments.locator(".comment-ranking-row").first()).toBeVisible()
+  await expect(topicComments.locator(".content-section-header")).toHaveCSS("margin-bottom", "0px")
+  await expect(topicComments.locator(".entity-comment-list")).toHaveCSS("border-top-width", "0px")
   expect(await topicComments.locator(".comment-ranking-row").count()).toBeLessThanOrEqual(5)
   await expect(trendChart).toHaveAttribute("data-selected-period", "2023-03")
   await expect(page).toHaveURL(/topicPeriod=2023-03/)
@@ -639,33 +677,12 @@ test("compares topic trends without changing the primary topic detail", async ({
   await trendCanvas.scrollIntoViewIfNeeded()
   const position = await trendCanvas.evaluate(canvas => ({ x: 21, y: canvas.clientHeight - 14 }))
   const toggleLegend = () => isMobile ? trendCanvas.tap({ position }) : trendCanvas.click({ position })
-  const snapshot = () => trendCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
-  const canvasBeforeLegendClick = await snapshot()
+  await expect.poll(() => linePixels(trendCanvas, chartTheme.primary)).toBeGreaterThan(10)
   await toggleLegend()
-  await expect.poll(async () => await snapshot() !== canvasBeforeLegendClick).toBe(true)
-  await expect.poll(() => trendCanvas.evaluate((canvas: HTMLCanvasElement) => {
-    const context = canvas.getContext("2d")
-    const pixels = context?.getImageData(0, 0, canvas.width, Math.floor(canvas.height * 0.78)).data || []
-    let bluePixels = 0
-    for (let index = 0; index < pixels.length; index += 4) {
-      if (Math.abs(pixels[index] - 78) < 10 && Math.abs(pixels[index + 1] - 121) < 10 && Math.abs(pixels[index + 2] - 167) < 10) {
-        bluePixels += 1
-      }
-    }
-    return bluePixels
-  })).toBeGreaterThan(10)
+  await expect.poll(() => linePixels(trendCanvas, chartTheme.primary)).toBe(0)
+  await expect.poll(() => linePixels(trendCanvas, comparisonColors[0])).toBeGreaterThan(10)
   await toggleLegend()
-  await expect.poll(() => trendCanvas.evaluate((canvas: HTMLCanvasElement) => {
-    const context = canvas.getContext("2d")
-    const pixels = context?.getImageData(0, 0, canvas.width, Math.floor(canvas.height * 0.78)).data || []
-    let redPixels = 0
-    for (let index = 0; index < pixels.length; index += 4) {
-      if (Math.abs(pixels[index] - 217) < 10 && Math.abs(pixels[index + 1] - 72) < 10 && Math.abs(pixels[index + 2] - 65) < 10) {
-        redPixels += 1
-      }
-    }
-    return redPixels
-  })).toBeGreaterThan(10)
+  await expect.poll(() => linePixels(trendCanvas, chartTheme.primary)).toBeGreaterThan(10)
 
   for (const topic of ["Java", "Mac", "Linux"]) {
     await page.getByRole("button", { name: "添加对比", exact: true }).click()
@@ -731,6 +748,16 @@ test("loads content evolution shards without term details", async ({ page }) => 
   await expect(page.locator("#content-groups-panel .aggregate-group-trend canvas")).toBeVisible()
   await expect(page.locator("#content-groups-panel .aggregate-group-panel").getByRole("heading", { name: "关键词板块", exact: true })).toBeVisible()
   await expect(page.locator("#content-groups-panel .aggregate-group-card")).toHaveCount(contentGroupCount)
+  const firstGroup = page.locator("#content-groups-panel .aggregate-group-card").first()
+  const layout = await firstGroup.evaluate(card => {
+    const top = (selector: string) => card.querySelector(selector)!.getBoundingClientRect().top
+    return {
+      titleOffset: Math.abs(top("h3") - top(".aggregate-group-total")),
+      summaryHeight: top(".aggregate-group-items") - top("h3"),
+    }
+  })
+  expect(layout.titleOffset).toBeLessThan(8)
+  expect(layout.summaryHeight).toBeLessThan(110)
   if ((page.viewportSize()?.width || 0) <= 680) {
     await page.getByRole("button", { name: `展开其余 ${contentGroupCount - 4} 个板块`, exact: true }).click()
   }
@@ -1116,6 +1143,12 @@ test("restores a limited member profile from URL and browser history", async ({ 
   await expect(page.locator(".member-profile-comments .comment-ranking-row")).toHaveCount(10)
   await expect(page.locator(".member-profile-comments > header")).toHaveCSS("border-bottom-width", "1px")
   await expect(page.locator(".member-comment-list")).toHaveCSS("border-top-width", "0px")
+  const memberHeading = page.locator(".member-profile-comments > header")
+  expect(await memberHeading.evaluate(header => {
+    const title = header.querySelector("h3")!.getBoundingClientRect()
+    const button = header.querySelector("button")!.getBoundingClientRect()
+    return title.right <= button.left && title.top >= button.top && title.bottom <= button.bottom
+  })).toBe(true)
   await expect(page.locator(".member-profile-scope-note")).toContainText("至少获得 3 次感谢")
   await page.locator(".member-profile-comments").getByRole("button", { name: "显示全部 20 条" }).click()
   await expect(page.locator(".member-profile-comments .comment-ranking-row")).toHaveCount(20)
@@ -1138,18 +1171,9 @@ test("restores a limited member profile from URL and browser history", async ({ 
   await expect(page.getByRole("heading", { name: "成员详情：loving29cn", exact: true })).toBeVisible()
   await expect(page.locator(".member-profile-metrics .metric").nth(0).locator("strong")).toHaveText("25")
   await expect(page.locator(".member-profile-metrics .metric").nth(1).locator("strong")).toHaveText("64")
-  const linePixels = await page.locator("#member-profile-trend canvas").evaluate((canvas: HTMLCanvasElement) => {
-    const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data || []
-    let blue = 0
-    let red = 0
-    for (let index = 0; index < pixels.length; index += 4) {
-      if (Math.abs(pixels[index] - 37) < 8 && Math.abs(pixels[index + 1] - 99) < 8 && Math.abs(pixels[index + 2] - 235) < 8) blue += 1
-      if (Math.abs(pixels[index] - 217) < 8 && Math.abs(pixels[index + 1] - 72) < 8 && Math.abs(pixels[index + 2] - 65) < 8) red += 1
-    }
-    return { blue, red }
-  })
-  expect(linePixels.blue).toBeGreaterThan(10)
-  expect(linePixels.red).toBeGreaterThan(10)
+  const memberChart = page.locator("#member-profile-trend canvas")
+  await expect.poll(() => linePixels(memberChart, chartTheme.primary)).toBeGreaterThan(10)
+  await expect.poll(() => linePixels(memberChart, chartTheme.coral)).toBeGreaterThan(10)
 })
 
 test("defaults monthly data to the latest complete month without loading charts", async ({ page }) => {
@@ -1376,6 +1400,9 @@ test("restores and navigates the monthly data view", async ({ page }) => {
   await expect(page.locator(".filter-band")).toHaveCount(0)
   await expect(monthlyView.locator(".monthly-metrics .metric")).toHaveCount(8)
   await expect(monthlyView.locator(".monthly-metrics")).toContainText("平均回复")
+  const changes = monthlyView.locator(".monthly-metrics .metric").filter({ hasText: "新增成员" }).locator("em")
+  await expect(changes.locator(".down")).toHaveText(/^环比-/)
+  await expect(changes.locator(".up")).toHaveText(/^同比\+/)
   await expect(monthlyView.locator(".monthly-metrics + :is(.period-events, .ranked-columns)")).toBeVisible()
   await expect(monthlyView.getByText("热门话题", { exact: true })).toBeVisible()
   await expect(monthlyView.getByText("热门标题关键词", { exact: true })).toBeVisible()
@@ -1614,14 +1641,14 @@ test("keeps responsive header and filter visuals stable", async ({ page }) => {
 
 test("keeps overview metric values inside compact desktop cards", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Compact desktop metrics are covered by the desktop project")
-  await page.setViewportSize({ width: 1200, height: 900 })
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await expect(page.locator("#overview-trend canvas")).toBeVisible()
-  const overflow = await page.locator(".metric-grid.six .metric strong").evaluateAll(elements => elements.map(element => ({
-    clientWidth: element.clientWidth,
-    scrollWidth: element.scrollWidth,
-  })))
-  expect(overflow.every(item => item.scrollWidth <= item.clientWidth)).toBe(true)
+  for (const width of [681, 768, 1200]) {
+    await page.setViewportSize({ width, height: 900 })
+    const overflow = await page.locator(".metric-grid.six .metric strong").evaluateAll(elements =>
+      elements.filter(element => element.scrollWidth > element.clientWidth).map(element => element.textContent))
+    expect(overflow, `Metrics at ${width}px`).toEqual([])
+  }
 })
 
 test("keeps statistics in two columns on mobile", async ({ page }, testInfo) => {

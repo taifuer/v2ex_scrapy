@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BrandMark from "./BrandMark.vue"
+
 type TabItem = { id: string; label: string }
 
 defineProps<{
@@ -14,7 +16,7 @@ const emit = defineEmits<{ select: [id: string] }>()
     <div class="dashboard-header-inner">
       <h1 class="dashboard-brand">
         <a class="brand-link" href="./" title="返回首页">
-          <span class="brand-mark" aria-hidden="true">V2</span>
+          <BrandMark class="brand-mark" />
           V2EX 看板
         </a>
       </h1>

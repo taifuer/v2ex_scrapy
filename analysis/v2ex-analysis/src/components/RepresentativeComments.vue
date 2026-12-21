@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue"
 import type { RepresentativeComment, RepresentativeCommentSummary } from "../types/analytics"
 import { formatCommentContent, formatDateTime, formatNumber } from "../utils/format"
-import { paginationItems } from "../utils/pagination"
+import RankingPagination from "./RankingPagination.vue"
 import LoadingState from "./LoadingState.vue"
 
 const props = withDefaults(defineProps<{
@@ -29,7 +29,6 @@ const page = ref(1)
 const emit = defineEmits<{ retry: [] }>()
 const pageSize = 10
 const pageCount = computed(() => Math.max(1, Math.ceil(props.comments.length / pageSize)))
-const pages = computed(() => paginationItems(page.value, pageCount.value))
 const displayed = computed(() => props.comments.slice(
   (page.value - 1) * pageSize,
   page.value * pageSize,
@@ -74,16 +73,8 @@ watch(pageCount, count => {
       </a>
       <p v-if="!comments.length" class="empty-state compact-empty">{{ emptyText }}</p>
     </div>
-    <footer v-if="!loading && !error && comments.length > pageSize" class="ranking-pagination detail-pagination">
-      <span>共 {{ formatNumber(comments.length) }} 条 · 第 {{ page }} / {{ pageCount }} 页</span>
-      <nav :aria-label="`${title}分页`">
-        <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="page <= 1" @click="page--">‹</button>
-        <template v-for="item in pages" :key="item">
-          <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === page }" :aria-current="item === page ? 'page' : undefined" @click="page = item">{{ item }}</button>
-          <span v-else class="pagination-gap" aria-hidden="true">…</span>
-        </template>
-        <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="page >= pageCount" @click="page++">›</button>
-      </nav>
-    </footer>
+    <RankingPagination v-if="!loading && !error && comments.length > pageSize" class="detail-pagination" v-model="page"
+      :page-count="pageCount" :label="`${title}分页`"
+      :summary="`共 ${formatNumber(comments.length)} 条`" />
   </section>
 </template>

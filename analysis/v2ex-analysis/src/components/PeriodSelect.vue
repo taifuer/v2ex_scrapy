@@ -33,15 +33,15 @@ function updatePeriod(event: Event) {
   <label class="period-select-control">
     <span v-if="!hideLabel" class="period-select-label">{{ label }}</span>
     <span class="period-select-shell">
-      <Tag v-if="icon === 'tag'" :size="15" :stroke-width="1.8" aria-hidden="true" />
-      <UserRound v-else-if="icon === 'user'" :size="15" :stroke-width="1.8" aria-hidden="true" />
-      <CalendarDays v-else :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <Tag v-if="icon === 'tag'" :size="16" aria-hidden="true" />
+      <UserRound v-else-if="icon === 'user'" :size="16" aria-hidden="true" />
+      <CalendarDays v-else :size="16" aria-hidden="true" />
       <select :value="modelValue" :aria-label="label" @change="updatePeriod">
         <option v-for="period in displayedPeriods" :key="period" :value="period">
           {{ optionLabels[period] || period }}{{ incompletePeriods.includes(period) ? `（${incompleteLabels[period] || "进行中"}）` : "" }}
         </option>
       </select>
-      <ChevronDown class="period-select-chevron" :size="15" :stroke-width="1.8" aria-hidden="true" />
+      <ChevronDown class="period-select-chevron" :size="16" aria-hidden="true" />
     </span>
   </label>
 </template>

@@ -93,18 +93,18 @@ onBeforeUnmount(() => { request++; detach() })
 <style scoped>
 .trend-data { margin-top: 8px; color: var(--muted); font-size: 13px; }
 summary { width: fit-content; padding: 6px 0; cursor: pointer; }
-.trend-data-scroll { max-height: 320px; overflow: auto; margin-top: 8px; border: 1px solid var(--line, #e4e7ec); border-radius: 4px; }
+.trend-data-scroll { max-height: 320px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 4px; }
 table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
-th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--line, #e4e7ec); white-space: nowrap; }
+th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th:first-child { position: sticky; left: 0; width: 104px; text-align: left; }
 thead th:not(:first-child) { width: calc((100% - 104px) / var(--columns)); }
-thead th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: var(--ink); font-weight: 600; }
+thead th { position: sticky; top: 0; z-index: 1; background: var(--soft); color: var(--ink); font-weight: 600; }
 thead th:first-child { z-index: 2; }
 tbody th { background: white; font-weight: 400; }
 tbody tr:last-child > * { border-bottom: 0; }
-tbody tr:hover, tbody tr:hover th { background: #f8fafc; }
+tbody tr:hover, tbody tr:hover th { background: var(--soft); }
 .trend-value { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
-.trend-bar { flex: 1; height: 6px; background: #f0f3f7; border-radius: 2px; }
+.trend-bar { flex: 1; height: 6px; background: var(--track); border-radius: 2px; }
 .trend-bar + span { min-width: 4.5em; }
 .trend-bar i { display: block; height: 100%; border-radius: inherit; opacity: .8; }
 @media (max-width: 900px) {

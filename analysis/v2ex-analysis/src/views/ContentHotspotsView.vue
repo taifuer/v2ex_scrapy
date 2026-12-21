@@ -16,18 +16,21 @@ import TrendDataTable from "../components/TrendDataTable.vue"
 import ViewSectionNav from "../components/ViewSectionNav.vue"
 import { getJson } from "../services/dataClient"
 import type { DashboardChart } from "../chartRuntime"
-import { categoricalColors, chartTheme, comparisonColors, heatmapColors, heatmapText } from "../chartTheme"
+import {
+  categoricalColors, chartTheme, comparisonColors, heatmapColors,
+  heatmapEmphasis, heatmapSliderStyle, heatmapText,
+} from "../chartTheme"
 import type {
   Grain, RankedColumn, RankedItem, RepresentativeComment,
   RepresentativeCommentSummary, SearchOption,
 } from "../types/analytics"
 import { aggregateItemDisplayMinimum } from "../utils/aggregateGroups"
 import { renderDetailTrend, type TrendMetric } from "../utils/detailTrend"
-import { paginationItems } from "../utils/pagination"
+import RankingPagination from "../components/RankingPagination.vue"
 import { hasComparison, momentumRankings, shiftMonth, yearWindows } from "../utils/periodAnalysis"
 import { chartTooltip, escapeHtml } from "../utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "../utils/representativeComments"
-import { clearLegendHoverAfterSelection, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "../utils/chartLayout"
+import { clearLegendHoverAfterSelection, heatmapLabelLayout, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "../utils/chartLayout"
 import { scrollToSection } from "../utils/scroll"
 import { normalizeSearch } from "../utils/search"
 import { stageHotspotsForRange, type StageHotspotRow } from "../utils/stageHotspots"
@@ -603,7 +606,6 @@ const detailCommentsDescription = computed(() => {
 })
 const postPageCount = computed(() => Math.max(1, Math.ceil(detailPosts.value.length / pageSize)))
 const displayedPosts = computed(() => detailPosts.value.slice((postPage.value - 1) * pageSize, postPage.value * pageSize))
-const postPagination = computed(() => paginationItems(postPage.value, postPageCount.value))
 
 async function ensureRuntime() {
   chartRuntime ||= await import("../chartRuntime")
@@ -623,10 +625,7 @@ function heatmapDataZoom(periods: string[], element: HTMLElement) {
     },
     {
       type: "slider", xAxisIndex: 0, startValue, endValue, height: 18, bottom: 8,
-      brushSelect: false, showDetail: false, borderColor: "#d9dee7", backgroundColor: "#f7f8fa",
-      fillerColor: "rgba(47, 143, 131, 0.18)", handleStyle: { color: "#ffffff", borderColor: "#667085" },
-      moveHandleStyle: { color: "#667085" },
-      selectedDataBackground: { lineStyle: { color: "#2f8f83" }, areaStyle: { color: "#b9d8d0" } },
+      brushSelect: false, showDetail: false, ...heatmapSliderStyle,
     },
   ]
 }
@@ -717,15 +716,13 @@ async function renderHeatmap() {
     dataZoom: heatmapDataZoom(displayPeriods.value, element),
     series: [{
       type: "heatmap", data, progressive: 1000,
+      labelLayout: heatmapLabelLayout,
       label: {
-        show: true, fontSize: 11, width: 84, overflow: "truncate",
+        show: true, fontSize: 11, overflow: "truncate",
         formatter: (params: any) => heatmapValue(params)[3] || "",
       },
       itemStyle: { borderColor: "#ffffff", borderWidth: 1 },
-      emphasis: {
-        itemStyle: { color: chartTheme.primary, borderColor: "#ffffff", borderWidth: 1 },
-        label: { color: "#ffffff", fontWeight: 700 },
-      },
+      emphasis: heatmapEmphasis,
     }],
   } as any, true)
   heatmapChart.on("mouseover", (params: any) => highlightHeatmapTerm(heatmapValue(params)[3] || ""))
@@ -815,7 +812,7 @@ async function renderTrend() {
     trendChart = runtime.initChart(element)
   }
   const lines = [
-    { name: props.selectedTerm, points: detailSeries.value, color: chartTheme.selected },
+    { name: props.selectedTerm, points: detailSeries.value, color: chartTheme.primary },
     ...props.comparedTerms.flatMap((name, i) => comparisonDetails.value[name]
       ? [{ name, points: buildDetailSeries(name, comparisonDetails.value[name]), color: comparisonColors[i] }]
       : []),
@@ -1265,7 +1262,7 @@ onBeforeUnmount(() => {
           <article class="analysis-block full">
             <header>
               <h2>关键词板块趋势</h2>
-              <p>按各期帖子占比观察关键词板块变化。一个标题可以进入多个板块，因此使用折线图。</p>
+              <p>比较各关键词板块的帖子占比随时间的变化。</p>
             </header>
             <AggregateGroupTrend
               v-if="visible && !groupsLoading && !groupsError"
@@ -1283,18 +1280,16 @@ onBeforeUnmount(() => {
           <article class="analysis-block full aggregate-group-panel">
             <header>
               <h2>关键词板块</h2>
-              <p>按关键词归类，结合标题和节点区分多义词。同一帖子在每个板块内只计一次。</p>
+              <p>按标题关键词归类，结合标题和节点区分多义词。同一帖子可归入多个板块，板块内只计一次。</p>
             </header>
             <AggregateGroupCards
               v-if="visible && !groupsLoading && !groupsError"
-              embedded
               :cards="contentGroupDisplayCards"
-              count-label="相关帖子"
               item-label="关键词"
               empty-text="暂无符合展示条件的关键词"
               @select="selectTerm"
             />
-            <p class="chart-caption">板块内按帖子去重，同一标题可归入多个板块。展示至少涉及 3 帖且占板块 1% 的关键词，以及累计达到 100 帖的关键词。推广、交易和免费赠送等节点除外。</p>
+            <p class="chart-caption">展示至少涉及 3 帖且占板块 1% 的关键词，以及累计达到 100 帖的关键词。推广、交易和免费赠送等节点除外。</p>
           </article>
         </DeferredSection>
       </template>
@@ -1302,7 +1297,7 @@ onBeforeUnmount(() => {
       <article v-else-if="selectedTerm" id="content-term-detail" class="analysis-block full topic-detail-block content-term-detail">
         <header class="block-header-with-control">
           <div><h2>标题关键词详情：{{ selectedTerm }}</h2></div>
-          <SearchSelect v-model="selectedTermModel" class="topic-detail-select" label="选择标题关键词" icon="tag" hide-label :options="searchOptions" />
+          <SearchSelect v-model="selectedTermModel" class="topic-detail-select" label="选择标题关键词" icon="term" hide-label :options="searchOptions" />
         </header>
         <div v-if="detailLoading" class="loading compact-loading"><span class="loading-spinner"></span></div>
         <template v-else-if="detail">
@@ -1366,17 +1361,9 @@ onBeforeUnmount(() => {
                 </dl>
               </article>
               <div v-if="!detailPosts.length" class="empty-state compact-empty">所选时间范围内没有该标题关键词的代表帖子。</div>
-              <footer v-else-if="detailPosts.length > pageSize" class="ranking-pagination detail-pagination">
-                <span>共 {{ formatNumber(detailPosts.length) }} 帖 · 第 {{ postPage }} / {{ postPageCount }} 页</span>
-                <nav aria-label="标题关键词代表帖子分页">
-                  <button class="pagination-arrow" aria-label="上一页" :disabled="postPage <= 1" @click="postPage--">‹</button>
-                  <template v-for="item in postPagination" :key="item">
-                    <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === postPage }" :aria-current="item === postPage ? 'page' : undefined" @click="postPage = item">{{ item }}</button>
-                    <span v-else class="pagination-gap" aria-hidden="true">…</span>
-                  </template>
-                  <button class="pagination-arrow" aria-label="下一页" :disabled="postPage >= postPageCount" @click="postPage++">›</button>
-                </nav>
-              </footer>
+              <RankingPagination v-else-if="detailPosts.length > pageSize" class="detail-pagination" v-model="postPage"
+                :page-count="postPageCount" label="标题关键词代表帖子分页"
+                :summary="`共 ${formatNumber(detailPosts.length)} 帖`" />
             </div>
           </section>
           <RepresentativeComments

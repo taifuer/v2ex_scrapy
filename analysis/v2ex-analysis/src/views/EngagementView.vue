@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import RankingPagination from "../components/RankingPagination.vue"
 import { onMounted } from "vue"
 import MetricStrip from "../components/MetricStrip.vue"
 import ViewSectionNav from "../components/ViewSectionNav.vue"
 import { formatCommentContent, formatDateTime, formatNumber } from "../utils/format"
 import PageHeader from "../components/PageHeader.vue"
-import type { InteractionRanking, PaginationItem } from "../types/analytics"
+import type { InteractionRanking } from "../types/analytics"
 
 defineProps<{
   summary: any
@@ -16,8 +17,6 @@ defineProps<{
   commentPage: number
   postPageCount: number
   commentPageCount: number
-  postPaginationItems: PaginationItem[]
-  commentPaginationItems: PaginationItem[]
   rankingPageSize: number
   topPostsLength: number
 }>()
@@ -81,17 +80,9 @@ function displayIndex(index: number) { return index + 1 }
           <em class="content-list-value">{{ formatNumber(post.value, interactionRanking === 'score' ? 1 : 0) }}<template v-if="interactionRanking === 'score'"> 分</template></em>
         </a>
       </div>
-      <footer class="ranking-pagination">
-        <span>Top {{ formatNumber(topPostsLength) }} · 第 {{ postPage }} / {{ postPageCount }} 页</span>
-        <nav aria-label="热门帖子分页">
-          <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="postPage <= 1" @click="emit('update:postPage', postPage - 1)">‹</button>
-          <template v-for="item in postPaginationItems" :key="item">
-            <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === postPage }" :aria-current="item === postPage ? 'page' : undefined" @click="emit('update:postPage', item)">{{ item }}</button>
-            <span v-else class="pagination-gap" aria-hidden="true">…</span>
-          </template>
-          <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="postPage >= postPageCount" @click="emit('update:postPage', postPage + 1)">›</button>
-        </nav>
-      </footer>
+      <RankingPagination :model-value="postPage" @update:model-value="emit('update:postPage', $event)"
+        :page-count="postPageCount" label="热门帖子分页"
+        :summary="`Top ${formatNumber(topPostsLength)}`" />
     </article>
     <article id="engagement-comments" class="leader-board interaction-ranking section-anchor">
       <header><h2>热门评论</h2><p>按全历史累计感谢选取前 500 条评论，排除感谢数异常的账号 usdc。</p></header>
@@ -102,17 +93,9 @@ function displayIndex(index: number) { return index + 1 }
           <em>{{ formatNumber(comment.thank_count) }} 感谢</em>
         </a>
       </div>
-      <footer class="ranking-pagination">
-        <span>Top {{ formatNumber(engagement.top_comments.length) }} · 第 {{ commentPage }} / {{ commentPageCount }} 页</span>
-        <nav aria-label="热门评论分页">
-          <button class="pagination-arrow" aria-label="上一页" title="上一页" :disabled="commentPage <= 1" @click="emit('update:commentPage', commentPage - 1)">‹</button>
-          <template v-for="item in commentPaginationItems" :key="item">
-            <button v-if="typeof item === 'number'" class="pagination-number" :class="{ active: item === commentPage }" :aria-current="item === commentPage ? 'page' : undefined" @click="emit('update:commentPage', item)">{{ item }}</button>
-            <span v-else class="pagination-gap" aria-hidden="true">…</span>
-          </template>
-          <button class="pagination-arrow" aria-label="下一页" title="下一页" :disabled="commentPage >= commentPageCount" @click="emit('update:commentPage', commentPage + 1)">›</button>
-        </nav>
-      </footer>
+      <RankingPagination :model-value="commentPage" @update:model-value="emit('update:commentPage', $event)"
+        :page-count="commentPageCount" label="热门评论分页"
+        :summary="`Top ${formatNumber(engagement.top_comments.length)}`" />
     </article>
   </section>
 </template>

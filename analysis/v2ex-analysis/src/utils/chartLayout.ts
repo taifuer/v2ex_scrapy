@@ -1,8 +1,13 @@
 import type { DashboardChart } from "../chartRuntime"
+import { chartTheme } from "../chartTheme"
 
 export function rankHeatmapGrid(element: HTMLElement) {
   const inset = window.innerWidth <= 680 || element.clientWidth <= 420 ? 10 : 24
   return { top: 36, left: inset, right: inset, bottom: 48 }
+}
+
+export function heatmapLabelLayout({ rect }: { rect: { width: number } }) {
+  return { width: Math.max(0, Math.floor(rect.width) - 10) }
 }
 
 export function clearLegendHoverAfterSelection(chart: DashboardChart) {
@@ -49,7 +54,7 @@ export function wrappedLegendLayout(element: HTMLElement, names: string[], itemH
       itemWidth: 18,
       itemHeight,
       itemGap,
-      textStyle: { color: "#475467", fontSize: compact ? 11 : 12, lineHeight },
+      textStyle: { color: chartTheme.text, fontSize: compact ? 11 : 12, lineHeight },
     },
     gridBottom: legendHeight + (compact ? 44 : 50),
   }
