@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { onMounted } from "vue"
 import MetricStrip from "../components/MetricStrip.vue"
 import AggregateGroupCards from "../components/AggregateGroupCards.vue"
 import AggregateGroupTrend from "../components/AggregateGroupTrend.vue"
@@ -28,6 +27,7 @@ defineProps<{
   stageHotspots: StageHotspot[]
   stagePeriods: string[]
   periodTotals: Record<string, number>
+  comparisonEndPeriod: string
   fromPeriod: string
   toPeriod: string
   grain: Grain
@@ -39,7 +39,6 @@ const emit = defineEmits<{
   select: [item: RankedItem, column: RankedColumn]
   selectGroupTopic: [key: string, action?: string]
   selectStageTopic: [key: string]
-  ready: []
   trendReady: []
   groupsReady: []
 }>()
@@ -57,7 +56,6 @@ function selectGroupTopic(key: string, action?: string) {
   emit("selectGroupTopic", key, action)
 }
 
-onMounted(() => emit("ready"))
 </script>
 
 <template>
@@ -87,8 +85,9 @@ onMounted(() => emit("ready"))
         </div>
       </header>
       <div id="topic-evolution" class="chart evolution-heatmap" :style="evolutionChartStyle"></div>
-      <RankedColumns :columns="rankingColumns" @select="selectItem" />
-      <p class="chart-caption">热门话题按所选区间的帖子数排序。上升和下降比较最近 12 个完整月与此前 12 个月的帖子占比，以所选结束月份为准。</p>
+      <RankedColumns v-if="rankingColumns.length" :columns="rankingColumns" @select="selectItem" />
+      <div v-else class="loading compact-loading"><span class="loading-spinner"></span></div>
+      <p class="chart-caption">热门话题按所选区间的帖子数排序。上升和下降比较截至 {{ comparisonEndPeriod }} 的 12 个月与此前 12 个月的帖子占比。</p>
     </article>
 
     <StageHotspots

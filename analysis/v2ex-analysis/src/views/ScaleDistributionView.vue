@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
   <section class="view-section scale-distribution-view" aria-label="规模分布">
     <PageHeader
       title="规模分布"
-      description="统计全部完整月份中帖子、评论、话题、节点和用户的累计规模；互动数据为抓取时的累计值。"
+      description="统计历年帖子、评论、话题、节点和用户的累计规模；互动数据为抓取时的累计值。"
     />
 
     <LoadingState v-if="loading" label="正在加载规模分布" />
@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
       <div class="metric-grid five distribution-summary">
         <MetricTile label="参与用户" :value="formatNumber(data.metadata.counts.participants)" note="发帖或评论" compact />
         <MetricTile label="帖子" :value="formatNumber(data.metadata.counts.posts)" :note="`${data.metadata.start_period} 至 ${data.metadata.end_period}`" compact />
-        <MetricTile label="评论" :value="formatNumber(data.metadata.counts.comments)" note="完整月份" compact />
+        <MetricTile label="评论" :value="formatNumber(data.metadata.counts.comments)" :note="`${data.metadata.start_period} 至 ${data.metadata.end_period}`" compact />
         <MetricTile label="话题" :value="formatNumber(data.metadata.counts.topics)" note="同义写法已合并" compact />
         <MetricTile label="节点" :value="formatNumber(data.metadata.counts.nodes)" note="有帖子记录" compact />
       </div>

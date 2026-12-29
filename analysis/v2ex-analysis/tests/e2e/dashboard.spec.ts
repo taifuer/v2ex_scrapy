@@ -3,10 +3,11 @@ import AxeBuilder from "@axe-core/playwright"
 import { readFileSync } from "node:fs"
 import { formatKnownNumber } from "../../src/utils/format"
 import { chartTheme, comparisonColors } from "../../src/chartTheme"
+import { nodeChange } from "../../src/utils/rangeRelations"
 
-const overviewMetadata = JSON.parse(
-  readFileSync("public/dynamic-overview.json", "utf8"),
-).metadata as { default_end_period: string; end_period: string }
+const overview = JSON.parse(readFileSync("public/dynamic-overview.json", "utf8"))
+const overviewMetadata = overview.metadata
+const latestMonth = overviewMetadata.end_period as string
 const latestCompleteMonth = overviewMetadata.default_end_period
 const contentGroupCount = JSON.parse(readFileSync("../content_groups.json", "utf8")).groups.length
 const topicCount = Object.keys(JSON.parse(readFileSync("public/dynamic-tag-detail-index.json", "utf8")).tags).length
@@ -17,7 +18,7 @@ function shiftMonth(period: string, offset: number) {
   return `${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, "0")}`
 }
 
-const nextIncompleteMonth = shiftMonth(latestCompleteMonth, 1)
+const futureMonth = shiftMonth(latestMonth, 1)
 
 function linePixels(canvas: Locator, color: string) {
   const rgb = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16))
@@ -99,8 +100,7 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   const activityHeatmap = page.locator("#activity-heatmap")
   await expect(activityHeatmap).toHaveAttribute("data-metric", "comments")
   expect(dataRequests).toContain("dynamic-overview-activity.json")
-  expect(dataRequests.some(name => /^dynamic-overview-activity-rows-\d{4}\.json$/.test(name))).toBe(true)
-  expect(dataRequests).not.toContain("dynamic-overview-activity-rows-2010.json")
+  expect(dataRequests.some(name => name.startsWith("dynamic-overview-activity-rows-"))).toBe(false)
   await page.getByRole("button", { name: "发帖", exact: true }).click()
   await expect(page.getByRole("button", { name: "发帖", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect(activityHeatmap).toHaveAttribute("data-metric", "topics")
@@ -121,8 +121,9 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   await expect(page.getByRole("button", { name: "区间对比", exact: true })).toHaveCount(0)
   await expect(page.getByText("指标口径", { exact: true })).toHaveCount(0)
   await expect(page.getByLabel("开始月份").locator("option").first()).toHaveAttribute("value", "2010-04")
-  await expect(page.getByLabel("结束月份").locator("option").first()).toHaveAttribute("value", latestCompleteMonth)
-  await expect(page.getByLabel("结束月份").locator(`option[value='${nextIncompleteMonth}']`)).toHaveCount(0)
+  await expect(page.getByLabel("开始月份")).toHaveValue(overviewMetadata.start_period)
+  await expect(page.getByLabel("结束月份").locator("option").first()).toHaveAttribute("value", latestMonth)
+  await expect(page.getByLabel("结束月份").locator(`option[value='${futureMonth}']`)).toHaveCount(0)
   if ((page.viewportSize()?.width || 0) <= 680) {
     await page.locator(".mobile-filter-summary").click()
   }
@@ -138,6 +139,7 @@ test("loads core views without runtime or layout errors", async ({ page }) => {
   expect(new Set(rangeLayout.widths).size).toBe(1)
 
   await page.getByRole("button", { name: "成员", exact: true }).click()
+  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestMonth, -59))
   await expect(page.locator("#member-evolution canvas").first()).toBeVisible()
   const memberEvolutionWidth = await page.locator("#member-evolution").evaluate((chart) => ({
     chart: Math.round(chart.getBoundingClientRect().width),
@@ -265,7 +267,7 @@ test("opens the about page from the primary navigation", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "分析覆盖", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "数据说明", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "话题与标题关键词", exact: true })).toBeVisible()
-  await expect(page.locator(".about-summary-list").first()).toContainText(`2010-04 至 ${latestCompleteMonth}`)
+  await expect(page.locator(".about-summary-list").first()).toContainText(`2010-04 至 ${latestMonth}`)
   await expect(page.locator(".about-summary-list").first()).toContainText("有效帖子")
   await expect(page.locator(".about-summary-list").first()).toContainText("数据范围")
   await expect(page.locator(".about-summary-list").first()).not.toContainText("看板生成：")
@@ -365,7 +367,8 @@ test("browses the data index without adding a primary navigation item", async ({
   })
   if (toolbarLayout.viewport <= 680) {
     expect(toolbarLayout.search.top).toBeLessThan(toolbarLayout.group.top)
-    expect(toolbarLayout.group.top).toBeLessThan(toolbarLayout.sort.top)
+    expect(toolbarLayout.group.left).toBeLessThan(toolbarLayout.sort.left)
+    expect(Math.abs(toolbarLayout.group.top - toolbarLayout.sort.top)).toBeLessThan(10)
   } else {
     expect(toolbarLayout.group.left).toBeLessThan(toolbarLayout.sort.left)
     expect(toolbarLayout.sort.left).toBeLessThan(toolbarLayout.search.left)
@@ -389,6 +392,9 @@ test("browses the data index without adding a primary navigation item", async ({
   await expect(gpt4).toHaveAttribute("title", /属于 GPT 关键词组/)
   await gpt4.click()
   await expect(page.getByRole("heading", { name: "标题关键词详情：GPT-4", exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.locator(".catalog-search input")).toHaveValue("GPT-4")
+  await expect(gpt4).toHaveCount(1)
 
   await page.goto("/?tab=about&about=catalog&catalogType=nodes&catalogSort=name", { waitUntil: "domcontentloaded" })
   await expect(page.getByRole("heading", { name: "数据索引", exact: true })).toBeVisible()
@@ -543,7 +549,7 @@ test("filters representative posts and loads topic detail shard", async ({ page 
   await page.locator(".topic-detail-posts .detail-pagination").getByRole("button", { name: "下一页" }).click()
   await expect(page.locator(".topic-detail-posts .detail-pagination > span")).toContainText("第 2")
   await expect(page).toHaveURL(/topicPage=2/)
-  await expect(page.locator(".topic-detail-scope-note")).toContainText("全历史关联")
+  await expect(page.locator(".topic-detail-scope-note")).toContainText("区间关联")
   await expect(page.locator("#topic-detail .ranked-column")).toHaveCount(3)
   await expect(page.locator("#topic-detail .ranked-item")).toHaveCount(60)
   await expect(page.getByRole("button", { name: "代表帖子", exact: true })).toHaveCount(0)
@@ -729,7 +735,7 @@ test("loads content evolution shards without term details", async ({ page }) => 
   expect(requests.filter(name => /^dynamic-content-groups-/.test(name))).toHaveLength(0)
   await contentTrendChart.scrollIntoViewIfNeeded()
   await expect(contentTrendChart.locator("canvas").first()).toBeVisible()
-  await expect(contentTrendChart).toHaveAttribute("data-latest-period", latestCompleteMonth)
+  await expect(contentTrendChart).toHaveAttribute("data-latest-period", latestMonth)
   await expect(page.getByLabel("关键词排名数量").locator(".active")).toHaveText("Top 20")
   await expect(page.getByLabel("关键词趋势数量").locator(".active")).toHaveText("Top 10")
   await expect(page.getByRole("heading", { name: "区间热门关键词", exact: true })).toBeVisible()
@@ -808,19 +814,19 @@ test("loads content evolution shards without term details", async ({ page }) => 
   await expect.poll(async () => /时间范围 20\d{2}-\d{2} 至/.test(await chart.getAttribute("aria-label") || "")).toBe(true)
 
   await page.getByRole("button", { name: "近3年", exact: true }).click()
-  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestCompleteMonth, -35))
+  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestMonth, -35))
   if ((page.viewportSize()?.width || 0) <= 680) {
     await page.locator(".mobile-filter-summary").click()
   }
   await page.getByRole("button", { name: "近10年", exact: true }).click()
   await expect(chart.locator("canvas").first()).toBeVisible()
   await expect(chart).toHaveAttribute("_echarts_instance_", chartInstance || "")
-  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestCompleteMonth, -119))
+  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestMonth, -119))
   if ((page.viewportSize()?.width || 0) <= 680) {
     await page.locator(".mobile-filter-summary").click()
   }
   await page.getByRole("button", { name: "近5年", exact: true }).click()
-  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestCompleteMonth, -59))
+  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestMonth, -59))
 
   await page.getByLabel("关键词排名数量").getByRole("button", { name: "Top 30", exact: true }).click()
   await expect(page).toHaveURL(/contentTop=30/)
@@ -940,7 +946,7 @@ test("loads content detail without evolution year shards", async ({ page }) => {
   }).toBe(true)
   await page.getByRole("button", { name: "月", exact: true }).click()
   await page.getByRole("button", { name: "近3年", exact: true }).click()
-  await expect.poll(async () => await trendChart.getAttribute("aria-label") || "").toContain(shiftMonth(latestCompleteMonth, -35))
+  await expect.poll(async () => await trendChart.getAttribute("aria-label") || "").toContain(shiftMonth(latestMonth, -35))
   expect(requests.filter(name => /^dynamic-content-hotspots-\d{4}\.json$/.test(name))).toHaveLength(0)
 
   await expect.poll(() => new URL(page.url()).searchParams.get("term")).toBe("AI")
@@ -1176,7 +1182,7 @@ test("restores a limited member profile from URL and browser history", async ({ 
   await expect.poll(() => linePixels(memberChart, chartTheme.coral)).toBeGreaterThan(10)
 })
 
-test("defaults monthly data to the latest complete month without loading charts", async ({ page }) => {
+test("defaults monthly data to the latest available month without loading charts", async ({ page }) => {
   const chartRequests: string[] = []
   const activityRequests: string[] = []
   page.on("request", request => {
@@ -1185,8 +1191,8 @@ test("defaults monthly data to the latest complete month without loading charts"
   })
 
   await page.goto("/?overview=month", { waitUntil: "networkidle" })
-  await expect(page.getByLabel("选择月份")).toHaveValue(latestCompleteMonth)
-  await expect(page.getByLabel("选择月份").locator("option").first()).toHaveAttribute("value", latestCompleteMonth)
+  await expect(page.getByLabel("选择月份")).toHaveValue(latestMonth)
+  await expect(page.getByLabel("选择月份").locator("option").first()).toHaveAttribute("value", latestMonth)
   await expect(page.locator(".period-insights")).toHaveCount(0)
   expect(chartRequests).toEqual([])
   expect(activityRequests).toEqual([])
@@ -1200,17 +1206,28 @@ test("shows exact annual profiles and defaults to a sufficiently complete curren
   })
   await page.goto("/?overview=year", { waitUntil: "networkidle" })
   const annualView = page.getByLabel("年度", { exact: true })
-  await expect(page.getByLabel("选择年份")).toHaveValue("2026")
-  await expect(annualView.getByRole("heading", { name: new RegExp(`${latestCompleteMonth.slice(0, 4)} 年数据.*截至 ${Number(latestCompleteMonth.slice(5))} 月`) })).toBeVisible()
+  const currentYear = latestMonth.slice(0, 4)
+  const expectedYear = Number(latestCompleteMonth.slice(5)) >= 2 ? latestCompleteMonth.slice(0, 4) : String(Number(latestCompleteMonth.slice(0, 4)) - 1)
+  await expect(page.getByLabel("选择年份")).toHaveValue(expectedYear)
+  await expect(annualView.getByRole("heading", { name: new RegExp(`^${expectedYear} 年数据`) })).toBeVisible()
+  if (expectedYear !== currentYear) await page.getByLabel("选择年份").selectOption(currentYear)
+  const rows = overview.periods.filter((row: { period: string }) => row.period.startsWith(currentYear))
+  for (const key of ["topic_count", "comment_count"]) {
+    const total = rows.reduce((n: number, row: Record<string, number>) => n + row[key], 0)
+    await expect(annualView.locator(".monthly-metrics")).toContainText(total.toLocaleString("zh-CN"))
+  }
+  if (latestMonth > latestCompleteMonth) {
+    await expect(annualView.locator(".monthly-metrics")).not.toContainText("同比")
+  }
   await expect(annualView.locator(".monthly-metrics .metric")).toHaveCount(8)
   await expect(annualView.locator(".monthly-metrics")).toContainText("平均回复")
   await expect(annualView.locator(".monthly-metrics + :is(.period-events, .ranked-columns)")).toBeVisible()
   await expect(annualView.locator(".ranked-columns")).toHaveCSS("background-color", "rgb(255, 255, 255)")
   await expect(annualView.locator(".period-insights")).toHaveCount(0)
   await expect(annualView.locator(".monthly-posts .content-list-row")).toHaveCount(10)
-  await expect.poll(() => dataRequests).toContain("dynamic-annual-ranking-2026.json")
+  await expect.poll(() => dataRequests).toContain(`dynamic-annual-ranking-${currentYear}.json`)
   expect(dataRequests).not.toContain("dynamic-overview-activity.json")
-  expect(dataRequests).not.toContain("dynamic-annual-ranking-2025.json")
+  if (expectedYear === currentYear) expect(dataRequests).not.toContain(`dynamic-annual-ranking-${Number(currentYear) - 1}.json`)
 
   await page.getByLabel("选择年份").selectOption("2025")
   await expect(annualView.getByRole("heading", { name: "2025 年数据", exact: true })).toBeVisible()
@@ -1322,36 +1339,95 @@ test("opens stable searchable keywords that are not forced into period rankings"
   await expect(page).toHaveURL(/tab=content.*view=content-detail.*term=Nginx|term=Nginx.*view=content-detail/)
 })
 
-test("rejects incomplete URL ranges while preserving single-month analysis", async ({ page }) => {
-  await page.goto(`/?from=${shiftMonth(latestCompleteMonth, -60)}&to=${nextIncompleteMonth}`, { waitUntil: "domcontentloaded" })
-  await expect(page.getByLabel("开始月份")).toHaveValue(shiftMonth(latestCompleteMonth, -59))
-  await expect(page.getByLabel("结束月份")).toHaveValue(latestCompleteMonth)
-  await expect(page).not.toHaveURL(new RegExp(`to=${nextIncompleteMonth}`))
+test("rejects future URL ranges and permits the latest single month", async ({ page }) => {
+  await page.goto(`/?from=${shiftMonth(latestMonth, -60)}&to=${futureMonth}`, { waitUntil: "domcontentloaded" })
+  await expect(page.getByLabel("开始月份")).toHaveValue(overviewMetadata.start_period)
+  await expect(page.getByLabel("结束月份")).toHaveValue(latestMonth)
+  await expect(page).not.toHaveURL(new RegExp(`to=${futureMonth}`))
 
-  await page.goto(`/?from=${latestCompleteMonth}&to=${latestCompleteMonth}`, { waitUntil: "domcontentloaded" })
-  await expect(page.getByLabel("开始月份")).toHaveValue(latestCompleteMonth)
-  await expect(page.getByLabel("结束月份")).toHaveValue(latestCompleteMonth)
+  await page.goto(`/?from=${latestMonth}&to=${latestMonth}`, { waitUntil: "domcontentloaded" })
+  await expect(page.getByLabel("开始月份")).toHaveValue(latestMonth)
+  await expect(page.getByLabel("结束月份")).toHaveValue(latestMonth)
 })
 
-test("allows an explicitly enabled development preview of the incomplete month", async ({ page }) => {
-  test.skip(overviewMetadata.end_period === latestCompleteMonth, "fixture has no incomplete month")
-  await page.goto(
-    `/?previewIncomplete=1&from=${latestCompleteMonth}&to=${nextIncompleteMonth}`,
-    { waitUntil: "domcontentloaded" },
-  )
-  await expect(page.getByLabel("结束月份")).toHaveValue(nextIncompleteMonth)
+test("keeps explicit dates across tabs and only requests selected activity years", async ({ page }) => {
+  const activityYears = new Set<string>()
+  page.on("request", request => {
+    const year = request.url().match(/dynamic-overview-activity-rows-(\d+)\.json/)?.[1]
+    if (year) activityYears.add(year)
+  })
+  await page.goto("/")
+  await expect(page.locator("#activity-heatmap canvas").first()).toBeVisible()
+  const start = page.getByLabel("开始月份")
+  const toggle = page.locator(".mobile-filter-summary")
+  if (await toggle.isVisible()) await toggle.click()
+  await expect(page.getByRole("button", { name: "全部", exact: true })).toHaveAttribute("aria-pressed", "true")
+  await page.getByRole("button", { name: "近1年", exact: true }).click()
+  const expected = shiftMonth(latestMonth, -11)
+  await expect(start).toHaveValue(expected)
+  await expect.poll(() => [...activityYears].sort()).toEqual([...new Set([expected.slice(0, 4), latestMonth.slice(0, 4)])])
+  await page.getByRole("button", { name: "帖子", exact: true }).click()
+  await expect(start).toHaveValue(expected)
+  await expect(page).toHaveURL(new RegExp("from=" + expected))
+  await page.goBack()
+  await expect(page.locator("#overview-trend canvas")).toBeVisible()
+  await expect(start).toHaveValue(expected)
+  await page.reload()
+  await expect(start).toHaveValue(expected)
+})
 
-  await page.goto(
-    `/?previewIncomplete=1&from=${latestCompleteMonth}&to=${nextIncompleteMonth}&overview=month&period=${nextIncompleteMonth}`,
-    { waitUntil: "domcontentloaded" },
-  )
-
-  await expect(page.getByLabel("选择月份")).toHaveValue(nextIncompleteMonth)
-  await expect(page.locator(".period-status")).toContainText("进行中，截至")
-  await expect(page.locator(".monthly-metrics")).toContainText("进行中累计")
-  await expect(page.locator(".period-insights")).toHaveCount(0)
+test("publishes partial-month totals without misleading monthly or annual changes", async ({ page }) => {
+  const latest = latestMonth
+  test.skip(latest <= latestCompleteMonth, "no partial month")
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await expect(page.getByLabel("结束月份")).toHaveValue(latest)
+  await expect(page.getByLabel("结束月份").locator("option").first()).toHaveText(latest)
+  await page.getByRole("tab", { name: "月度", exact: true }).click()
+  const select = page.getByLabel("选择月份")
+  const label = `${latest.slice(0, 4)} 年 ${Number(latest.slice(5))} 月`
+  await expect(select).toHaveValue(latest)
+  await expect(select.locator("option:checked")).toHaveText(label)
+  await expect(page.locator(".monthly-data-header h2")).toHaveText(`${label}数据`)
   await expect(page.getByRole("heading", { name: "代表帖子", exact: true })).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`to=${nextIncompleteMonth}`))
+  await expect(page.locator(".monthly-metrics em")).toHaveCount(0)
+  await expect(page.locator(".monthly-metrics")).not.toContainText(/环比|同比/)
+  await expect(page.locator(".monthly-metrics")).toContainText(overview.periods.at(-1).topic_count.toLocaleString("zh-CN"))
+  await expect(page.getByRole("button", { name: "下个月" })).toBeDisabled()
+  await expect(page).toHaveURL(new RegExp(`period=${latest}`))
+  await select.selectOption(latestCompleteMonth)
+  await expect(page.locator(".monthly-metrics")).toContainText("环比")
+  await page.reload()
+  await expect(select).toHaveValue(latestCompleteMonth)
+})
+
+test("reconciles node changes over matching months including unchanged nodes", () => {
+  const data: Parameters<typeof nodeChange>[0] = {
+    labels: [[], [], ["a", "b", "c", "d", "e"], []],
+    rows: [
+      ["2025-01", [], [], [0, 10, 1, 6, 2, 3, 3, 4, 4, 1], []],
+      ["2025-12", [], [], [0, 1000], []],
+      ["2026-01", [], [], [0, 1, 1, 10, 2, 6, 3, 4], []],
+    ],
+  }
+  expect(nodeChange(data, "2025-02", "2026-01", true)).toBeUndefined()
+  const result = nodeChange(data, "2025-01", "2026-01", true)!
+  expect(result.previous).toBe(24)
+  expect(result.current).toBe(21)
+  expect(result.items.map(item => item.delta)).toEqual([-9, 4, 3, -1])
+  expect(result.items.at(-1)).toMatchObject({ previous: 5, current: 4 })
+})
+
+test("keeps keyword relations scoped to the filter and opens the latest complete period", async ({ page }) => {
+  await page.goto("/?tab=content&view=content-detail&term=AI")
+  const note = page.locator(".topic-detail-scope-note")
+  await expect(note).toContainText("区间关联")
+  const initial = await note.innerText()
+  if ((page.viewportSize()?.width || 0) <= 680) await page.locator(".mobile-filter-summary").click()
+  await page.getByRole("button", { name: "近1年", exact: true }).click()
+  await expect(note).not.toHaveText(initial)
+  await expect(page.locator(".change-sources")).toContainText(latestCompleteMonth)
+  await page.getByRole("button", { name: "查看当期代表帖子" }).click()
+  await expect(page.getByLabel("代表帖子时间")).toHaveValue(latestCompleteMonth)
 })
 
 test("normalizes malicious and unknown URL state", async ({ page }) => {
@@ -1422,8 +1498,8 @@ test("restores and navigates the monthly data view", async ({ page }) => {
   await monthlyView.getByRole("navigation", { name: "月度代表评论分页" }).getByRole("button", { name: "2", exact: true }).click()
   await expect(monthlyView.locator(".monthly-comment-pagination > span")).toHaveText("Top 100 · 第 2 / 10 页")
   await expect(page.getByLabel("选择月份")).toHaveValue("2026-02")
-  await expect(page.getByLabel("选择月份").locator("option").first()).toHaveAttribute("value", latestCompleteMonth)
-  await expect(page.getByLabel("选择月份").locator(`option[value='${nextIncompleteMonth}']`)).toHaveCount(0)
+  await expect(page.getByLabel("选择月份").locator("option").first()).toHaveAttribute("value", latestMonth)
+  await expect(page.getByLabel("选择月份").locator(`option[value='${futureMonth}']`)).toHaveCount(0)
   expect(dataRequests).toContain("dynamic-monthly-ranking-2026-02.json")
   expect(dataRequests).not.toContain("dynamic-monthly-ranking-2025-02.json")
   expect(dataRequests).not.toContain("dynamic-monthly-ranking-2026-03.json")
@@ -1448,7 +1524,7 @@ test("restores and navigates the monthly data view", async ({ page }) => {
 })
 
 test("opens a period content ranking in the content detail section", async ({ page }) => {
-  await page.goto(`/?overview=month&period=${latestCompleteMonth}`, { waitUntil: "domcontentloaded" })
+  await page.goto(`/?overview=month&period=${latestMonth}`, { waitUntil: "domcontentloaded" })
   const monthlyView = page.getByLabel("月度", { exact: true })
   const contentItem = monthlyView.locator(".ranked-column").nth(1).locator("button").first()
   const term = (await contentItem.locator("strong").textContent())?.trim() || ""
@@ -1462,8 +1538,8 @@ test("opens a period content ranking in the content detail section", async ({ pa
 
 test("opens monthly and annual node rankings in the node detail section", async ({ page }) => {
   const cases = [
-    { url: `/?overview=month&period=${latestCompleteMonth}`, label: "月度" },
-    { url: `/?overview=year&period=${latestCompleteMonth.slice(0, 4)}`, label: "年度" },
+    { url: `/?overview=month&period=${latestMonth}`, label: "月度" },
+    { url: `/?overview=year&period=${latestMonth.slice(0, 4)}`, label: "年度" },
   ]
 
   for (const item of cases) {
@@ -1495,14 +1571,18 @@ test("keeps members outside the limited profile set inside the dashboard", async
   let popupOpened = false
   page.on("popup", () => { popupOpened = true })
   await page.goto("/?tab=content&view=topic-detail&tag=MBP", { waitUntil: "domcontentloaded" })
-  const member = page.locator("#topic-detail .ranked-column").nth(2)
-    .getByRole("button").filter({ hasText: "shrug" })
-  await expect(member).toBeVisible()
-  await member.click()
+  const members = JSON.parse(readFileSync("public/dynamic-member-profile-index.json", "utf8")).members
+  const buttons = page.locator("#topic-detail .ranked-column").nth(2).locator("button.ranked-item:visible")
+  await expect(buttons.first()).toBeVisible()
+  const names = await buttons.locator("strong").allTextContents()
+  const index = names.findIndex(name => !Object.hasOwn(members, name))
+  expect(index).toBeGreaterThanOrEqual(0)
+  const member = names[index]
+  await buttons.nth(index).click()
 
-  await expect(page.getByRole("heading", { name: "成员详情：shrug", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: `成员详情：${member}`, exact: true })).toBeVisible()
   await expect(page.locator("#member-profile > .empty-state")).toContainText("看板暂未收录该成员的详细数据")
-  await expect(page.getByRole("link", { name: "V2EX 主页", exact: true })).toHaveAttribute("href", "https://www.v2ex.com/member/shrug")
+  await expect(page.getByRole("link", { name: "V2EX 主页", exact: true })).toHaveAttribute("href", `https://www.v2ex.com/member/${member}`)
   expect(popupOpened).toBe(false)
 })
 
@@ -1637,6 +1717,17 @@ test("keeps responsive header and filter visuals stable", async ({ page }) => {
     element.textContent = "起始月份 至 完整月份 · 按月"
   })
   await expect(page.locator(".filter-band")).toHaveScreenshot("dashboard-filter.png", { animations: "disabled" })
+  const toggle = page.locator(".mobile-filter-summary")
+  if (await toggle.isVisible()) {
+    const controls = page.locator(".filter-band > :not(.mobile-filter-summary):visible")
+    await expect(controls).toHaveCount(0)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await expect(controls).toHaveCount(4)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await expect(controls).toHaveCount(0)
+  }
 })
 
 test("keeps overview metric values inside compact desktop cards", async ({ page }, testInfo) => {
@@ -1706,7 +1797,8 @@ test("keeps grouped post navigation compact on mobile", async ({ page }, testInf
   expect(spacing.maxPadding).toBeLessThanOrEqual(8)
 
   await navigation.getByRole("tab", { name: "节点详情", exact: true }).click()
-  await expect(page.locator(".subtab-scroll-shell")).toHaveClass(/can-scroll-left/)
+  await expect(navigation.getByRole("tab")).toHaveCount(7)
+  expect(await navigation.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   const activeBounds = await navigation.evaluate((element) => {
     const active = element.querySelector<HTMLElement>("[aria-selected='true']")!.getBoundingClientRect()
     const bounds = element.getBoundingClientRect()

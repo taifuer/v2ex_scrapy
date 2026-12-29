@@ -5,14 +5,14 @@
       "label": "AI 与模型",
       "color": "#d94841",
       "description": "大模型、智能体、生成式产品与 AI 编程工具。",
-      "terms": ["AI", "AIGC", "大模型", "LLM", "模型", "ChatGPT", "GPT", "OpenAI", "Claude", "Claude Code", "Anthropic", "DeepSeek", "Gemini", "Gemma", "Qwen", "GLM", "Kimi", "MiniMax", "豆包", "文心一言", "智谱", "腾讯元宝", "混元", "讯飞星火", "Grok", "xAI", "Llama", "Ollama", "Manus", "Perplexity", "硅基流动", "Agent", "MCP", "Prompt", "Cursor", "Codex", "Copilot", "Devin", "OpenClaw", "OpenCode", "OpenWebUI", "Dify", "Cherry Studio", "Z.ai", "Replit", "Lovable", "Midjourney", "Stable Diffusion", "Sora", "Suno", "Seedance", "可灵", "即梦", "Vibe Coding", "Antigravity", "Skill", "Harness"]
+      "terms": ["AI", "AIGC", "大模型", "LLM", "模型", "ChatGPT", "GPT", "OpenAI", "Claude", "Claude Code", "Anthropic", "DeepSeek", "Gemini", "Gemma", "Qwen", "GLM", "Kimi", "MiniMax", "豆包", "文心一言", "智谱", "腾讯元宝", "混元", "讯飞星火", "Grok", "xAI", "Llama", "Ollama", "Manus", "Perplexity", "硅基流动", "Agent", "MCP", "Prompt", "Cursor", "Codex", "Copilot", "Devin", "OpenClaw", "OpenCode", "OpenWebUI", "Dify", "Cherry Studio", "Z.ai", "Replit", "Lovable", "Midjourney", "Stable Diffusion", "Sora", "Suno", "Seedance", "可灵", "即梦", "Vibe Coding", "Antigravity", "Skill", "Harness", "Skydive"]
     },
     {
       "id": "software-development",
       "label": "开发与创造",
       "color": "#2563eb",
       "description": "编程语言、软件开发、产品设计、技术学习与开源协作。",
-      "terms": ["编程", "程序", "小程序", "程序员", "代码", "开发者", "工程师", "技术", "学习", "经验", "教育", "设计", "文档", "开源", "独立开发", "前端", "前端开发", "后端", "移动端", "后台", "全栈", "工具站", "算法", "推荐系统", "推荐算法", "推荐引擎", "API", "Web", "UI", "界面", "框架", "架构", "接口", "脚本", "日志", "爬虫", "性能", "Bug", "CLI", "IDE", "编辑器", "原生", "协作", "Java", "Python", "JavaScript", "TypeScript", "Go", "Rust", "Ruby", "Kotlin", "C语言", "C++", ".NET", "PHP", "Swift", "SwiftUI", "Node.js", "React", "React Native", "Vue", "Next.js", "Angular", "Rails", "Laravel", "Electron", "Bun", "Deno", "FastAPI", "PyTorch", "TensorFlow", "NLP", "Unity", "Spring Boot", "npm", "VS Code", "Visual Studio", "Android Studio", "IntelliJ IDEA", "PyCharm", "Sublime Text", "JetBrains", "GitHub", "GitLab", "插件", "模块", "翻译", "工作流"]
+      "terms": ["编程", "程序", "小程序", "程序员", "代码", "开发者", "工程师", "技术", "学习", "经验", "教育", "设计", "文档", "开源", "独立开发", "前端", "前端开发", "后端", "移动端", "后台", "全栈", "工具站", "算法", "推荐系统", "推荐算法", "推荐引擎", "API", "Web", "UI", "界面", "框架", "架构", "接口", "脚本", "日志", "爬虫", "性能", "Bug", "CLI", "IDE", "编辑器", "原生", "协作", "Java", "Python", "JavaScript", "TypeScript", "Go", "Rust", "Ruby", "Kotlin", "C语言", "C++", ".NET", "PHP", "Swift", "SwiftUI", "Node.js", "React", "React Native", "Vue", "Next.js", "Angular", "Rails", "Laravel", "Electron", "Bun", "Deno", "FastAPI", "PyTorch", "TensorFlow", "NLP", "Unity", "Spring Boot", "npm", "VS Code", "Visual Studio", "Android Studio", "IntelliJ IDEA", "PyCharm", "Sublime Text", "JetBrains", "GitHub", "GitLab", "插件", "模块", "翻译", "工作流", "知识库"]
     },
     {
       "id": "data-infrastructure",
@@ -61,7 +61,7 @@
       "label": "城市、居住与消费",
       "color": "#4d7c0f",
       "description": "城市选择、住房决策、价格促销与日常消费。",
-      "terms": ["生活", "北京", "上海", "深圳", "广州", "杭州", "成都", "香港", "价格", "物价", "通胀", "降价", "涨价", "优惠", "性价比", "白嫖", "双十一", "双十二", "黑五", "京东", "淘宝", "天猫", "饿了么", "88vip", "权益", "订阅", "支付", "充值", "续费", "退款", "发票", "国产", "买房", "房产", "房价", "房贷", "楼市", "租房", "房租", "二手房", "公积金", "首付", "还贷", "提前还贷", "提前还款", "装修", "物业", "押金", "退租", "通勤", "买车", "新能源", "电车", "油车", "车险", "车贷", "家政", "拼车", "拼多多", "电动车", "特斯拉", "二手车", "比亚迪", "电动汽车", "新能源汽车"]
+      "terms": ["生活", "北京", "上海", "深圳", "广州", "杭州", "成都", "香港", "价格", "物价", "通胀", "降价", "涨价", "优惠", "性价比", "白嫖", "双十一", "双十二", "黑五", "京东", "淘宝", "天猫", "饿了么", "88vip", "权益", "订阅", "支付", "充值", "续费", "退款", "发票", "国产", "买房", "房产", "房价", "房贷", "楼市", "租房", "房租", "二手房", "公积金", "首付", "还贷", "提前还贷", "提前还款", "装修", "物业", "押金", "退租", "通勤", "买车", "新能源", "电车", "油车", "车险", "车贷", "家政", "拼车", "拼多多", "电动车", "特斯拉", "二手车", "比亚迪", "电动汽车", "新能源汽车", "买断"]
     },
     {
       "id": "relationships-family",
@@ -82,7 +82,7 @@
       "label": "平台与内容",
       "color": "#ca8a04",
       "description": "互联网平台、社区、媒体和数字内容。",
-      "terms": ["微信", "微信读书", "微博", "QQ", "公众号", "支付宝", "PayPal", "腾讯", "阿里", "阿里巴巴", "字节跳动", "百度", "Google", "Microsoft", "网易", "网易云音乐", "百度网盘", "OneDrive", "Google Drive", "Google Earth", "Google Inbox", "App Store", "Keep App", "饿了么", "知乎", "豆瓣", "Telegram", "YouTube", "Twitter", "Facebook", "Bilibili", "Steam", "PS5", "Notion", "Obsidian", "Evernote", "飞书", "抖音", "小红书", "Jellyfin", "Gmail", "Chrome", "Chromium", "Bing", "博客", "笔记", "阅读", "书籍", "英语", "地图", "音乐", "电影", "直播", "游戏", "黑神话", "敬业福", "炉石", "优酷", "芒果", "喜马拉雅", "电商", "广告", "论坛", "社区"]
+      "terms": ["微信", "微信读书", "微博", "QQ", "公众号", "支付宝", "PayPal", "腾讯", "阿里", "阿里巴巴", "字节跳动", "百度", "Google", "Microsoft", "网易", "网易云音乐", "百度网盘", "OneDrive", "Google Drive", "Google Earth", "Google Inbox", "App Store", "Keep App", "饿了么", "知乎", "豆瓣", "Telegram", "YouTube", "Twitter", "Facebook", "Bilibili", "Steam", "PS5", "Notion", "Obsidian", "Evernote", "飞书", "抖音", "小红书", "Jellyfin", "Gmail", "Chrome", "Chromium", "Bing", "博客", "笔记", "阅读", "书籍", "英语", "地图", "音乐", "电影", "直播", "游戏", "黑神话", "敬业福", "炉石", "优酷", "芒果", "喜马拉雅", "电商", "广告", "论坛", "社区", "播放器"]
     }
   ]
 }

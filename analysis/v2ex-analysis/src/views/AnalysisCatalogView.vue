@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue"
 import { Search } from "@lucide/vue"
 import PageHeader from "../components/PageHeader.vue"
 import PeriodSelect from "../components/PeriodSelect.vue"
@@ -241,30 +241,39 @@ function showMore() {
   visibleLimit.value += mobileBatchSize
 }
 
+function openEntry(entry: CatalogEntry) {
+  const catalog = { query: query.value, limit: visibleLimit.value, scroll: window.scrollY }
+  history.replaceState({ ...history.state, catalog }, "")
+  emit("select", { type: entry.type, value: entry.value })
+}
+
 watch(() => props.type, type => { void loadType(type) })
 watch(() => [props.type, props.sort, props.group, query.value], resetVisibleLimit)
 watch(groups, current => {
   if (props.group && !current.some(group => group.id === props.group)) emit("update:group", "")
 })
 
-onMounted(() => {
+onMounted(async () => {
   mobileMedia = window.matchMedia("(max-width: 680px)")
   mobileMedia.addEventListener("change", updateMobileState)
   updateMobileState()
-  void loadType(props.type)
+  const saved = history.state?.catalog
+  if (saved) query.value = saved.query
+  await loadType(props.type)
+  if (saved && saved === history.state?.catalog) {
+    visibleLimit.value = saved.limit
+    await nextTick()
+    window.scrollTo({ top: saved.scroll, behavior: "instant" })
+  }
 })
 onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateMobileState))
 </script>
 
 <template>
   <section class="view-section analysis-catalog-view">
-    <PageHeader title="数据索引" description="浏览看板已收录并提供详情的话题、标题关键词和节点；点击条目即可查看详情。" />
+    <PageHeader title="数据索引" description="按全站累计帖子数或名称浏览话题、标题关键词和节点。" />
     <article class="analysis-block full catalog-panel">
       <header class="catalog-header">
-        <div>
-          <h2>收录数据</h2>
-          <p>默认按相关帖子数排序；按名称排序时采用适合中英文混排的顺序。</p>
-        </div>
         <nav class="catalog-type-tabs segmented compact-segmented" aria-label="数据索引类型">
           <button
             v-for="item in typeDefinitions"
@@ -307,7 +316,7 @@ onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateMobileSta
       </div>
 
       <p class="catalog-scope">
-        共 {{ formatNumber(filteredEntries.length) }} 个{{ typeLabels[type] }}，右侧为{{ countLabels[type] }}数。同一项可归入多个板块。
+        共 {{ formatNumber(filteredEntries.length) }} 个{{ typeLabels[type] }}，数值为累计{{ countLabels[type] }}数。
       </p>
 
       <div v-if="loading" class="loading compact-loading"><span class="loading-spinner"></span></div>
@@ -319,7 +328,7 @@ onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateMobileSta
           type="button"
           class="ranked-item catalog-entry"
           :title="entry.note ? `打开${typeLabels[type]}详情：${entry.label}；${entry.note}` : `打开${typeLabels[type]}详情：${entry.label}`"
-          @click="emit('select', { type: entry.type, value: entry.value })"
+          @click="openEntry(entry)"
         >
           <span>{{ index + 1 }}</span>
           <strong>{{ entry.label }}</strong>

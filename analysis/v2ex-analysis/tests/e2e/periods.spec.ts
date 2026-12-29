@@ -79,6 +79,13 @@ test("hourly activity uses calendar days, weekday totals and the selected range"
       ["2024-02", 5, 10, 75, 150], ["2024-01", 3, 10, 99, 900],
     ], ["2024-02"], metric)
     const tooltip = grid.tooltip({ value: grid.data[3 * 24 + 10] })
+    const hours: [number, number][] = Array.from({ length: 168 }, () => [0, 0])
+    hours[3 * 24 + 10] = [10, 30]
+    hours[3 * 24 + 13] = [15, 20]
+    hours[5 * 24 + 10] = [75, 150]
+    const summary = activityGrid([["2024-02", 3, 10, 99, 900]], ["2024-02"], metric, undefined, hours)
+    expect(summary.data).toEqual(grid.data)
+    expect(summary.tooltip({ value: summary.data[3 * 24 + 10] })).toBe(tooltip)
     expect(tooltip).toContain("周四 10:00–11:00")
     expect(tooltip).toContain(metric === "comments" ? "6 条" : "2 帖")
     expect(tooltip).toContain(metric === "comments" ? "60.00%" : "40.00%")

@@ -8,6 +8,18 @@ from analysis.builders.evolution import content_evolution_payload, export_evolut
 
 
 class EvolutionExportTest(unittest.TestCase):
+    def test_recent_topic_snapshot_preserves_boundary_ties_and_total_active_count(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_json(root / "dynamic-overview.json", {"periods": [{"period": "2024-01"}]})
+            write_json(root / "dynamic-topics.json", {"row_shards": {"2024": "source.json"}})
+            rows = [["2024-01", str(i), count, 1] for i, count in enumerate([4] * 29 + [3, 3, 1])]
+            write_json(root / "source.json", {"rows": rows + [["2024-02", "outside", 9, 1]]})
+            export_evolution_shards(root, write_json)
+            snapshot = json.loads((root / "dynamic-topic-recent-heatmap.json").read_text())
+            self.assertEqual(sorted(snapshot["rows"]), sorted(rows[:31]))
+            self.assertEqual(snapshot["active"], 32)
+
     def test_updates_counts_when_index_ranking_eligibility_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

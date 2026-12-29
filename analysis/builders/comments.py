@@ -12,8 +12,7 @@ from .rankings import push_top
 
 def build_period_comment_heaps(
     source: sqlite3.Connection,
-    preview_end_period: str,
-    complete_end_period: str,
+    end_period: str,
 ) -> tuple[dict[str, list], dict[str, list]]:
     monthly: dict[str, list] = defaultdict(list)
     annual: dict[str, list] = defaultdict(list)
@@ -27,7 +26,7 @@ def build_period_comment_heaps(
         WHERE c.create_at >= ? AND c.create_at < ? AND c.thank_count >= ? AND t.clicks >= 0
           AND LOWER(c.commenter) NOT IN ({placeholders})
         """,
-        (MIN_TRACKED_CREATE_AT, period_end_timestamp(preview_end_period),
+        (MIN_TRACKED_CREATE_AT, period_end_timestamp(end_period),
          REPRESENTATIVE_COMMENT_MIN_THANKS, *EXCLUDED_THANK_USERS),
     ):
         period = month_for(row[7])
@@ -38,8 +37,7 @@ def build_period_comment_heaps(
         }
         item = (row[3], row[0], comment)
         push_top(monthly[period], item)
-        if period <= complete_end_period:
-            push_top(annual[period[:4]], item)
+        push_top(annual[period[:4]], item)
 
     # Shared winners use the same dictionary in both heaps.
     for groups in (monthly, annual):

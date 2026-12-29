@@ -12,14 +12,10 @@ const props = withDefaults(defineProps<{
   loading: boolean
   periods: string[]
   selectedPeriod: string
-  incompletePeriods?: string[]
-  incompleteLabels?: Record<string, string>
   periodType?: "month" | "year"
   canSelectNode?: (node: string) => boolean
 }>(), {
   periodType: "month",
-  incompletePeriods: () => [],
-  incompleteLabels: () => ({}),
   canSelectNode: () => true,
 })
 
@@ -31,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const selectedIndex = computed(() => props.periods.indexOf(props.selectedPeriod))
+const periodLabels = computed(() => Object.fromEntries(props.periods.map(period => [period, formatPeriod(period)])))
 const previousPeriod = computed(() => selectedIndex.value > 0 ? props.periods[selectedIndex.value - 1] : "")
 const nextPeriod = computed(() => selectedIndex.value >= 0 && selectedIndex.value < props.periods.length - 1 ? props.periods[selectedIndex.value + 1] : "")
 const postSort = ref<"score" | "favorite_count" | "thank_count" | "clicks">("score")
@@ -132,9 +129,9 @@ function postMetric(post: any) {
       <div>
         <span class="section-eyebrow">{{ reportLabel }}</span>
         <h2>{{ formatPeriod(selectedPeriod) }}数据<span v-if="profile?.periodNote" class="period-status">（{{ profile.periodNote }}）</span></h2>
-        <p v-if="periodType === 'year'">集中查看年度规模、成员参与、热门话题、热门标题关键词、热门节点与代表帖子；未满年度按相同月份范围同比。</p>
-        <p v-else-if="profile?.incomplete">本月展示截至当前数据日的累计值。</p>
-        <p v-else>集中查看单月规模、成员参与、热门话题、热门标题关键词、热门节点与代表帖子；变化率分别与上月和上年同月比较。</p>
+        <p v-if="profile?.incomplete">本{{ periodNoun }}累计发帖、评论与成员参与情况，以及热门话题、关键词和节点。</p>
+        <p v-else-if="periodType === 'year'">年度规模与成员参与情况，变化率与上年相同月份比较。</p>
+        <p v-else>月度规模与成员参与情况，环比和同比分别与上月、上年同月比较。</p>
       </div>
       <div class="month-navigation" :aria-label="`${periodNoun}份选择`">
         <button type="button" :title="previousPeriodLabel" :aria-label="previousPeriodLabel" :disabled="!previousPeriod" @click="emit('selectPeriod', previousPeriod)">
@@ -144,8 +141,7 @@ function postMetric(post: any) {
           :label="`选择${periodNoun}份`"
           :model-value="selectedPeriod"
           :periods="periods"
-          :incomplete-periods="incompletePeriods"
-          :incomplete-labels="incompleteLabels"
+          :option-labels="periodLabels"
           @update:model-value="emit('selectPeriod', $event)"
         />
         <button type="button" :title="nextPeriodLabel" :aria-label="nextPeriodLabel" :disabled="!nextPeriod" @click="emit('selectPeriod', nextPeriod)">
@@ -160,8 +156,7 @@ function postMetric(post: any) {
         <MetricTile v-for="(label, key) in metricLabels" :key="key" :label="label"
           :value="formatNumber(profile.metrics[key].value, key === 'commentsPerTopic' ? 1 : 0)"
           compact>
-          <template v-if="profile.incomplete">进行中累计</template>
-          <template v-else>
+          <template v-if="!profile.incomplete" #default>
             <span v-if="periodType === 'month'" :class="deltaClass(profile.metrics[key].monthDelta)">
               {{ deltaText(profile.metrics[key].monthDelta, "环比") }}
             </span>

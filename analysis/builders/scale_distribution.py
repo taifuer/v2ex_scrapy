@@ -28,6 +28,8 @@ def build_scale_distribution(
     tag_periods: dict,
     node_periods: dict,
     default_end_period: str,
+    *,
+    member_stats: list[dict] | None = None,
 ) -> dict:
     cutoff = period_end_timestamp(default_end_period)
 
@@ -91,7 +93,11 @@ def build_scale_distribution(
         (*topic_params, *sorted(EXCLUDED_THANK_USERS)),
     )
 
+    # The full build already grouped both fact tables over the published window.
     topic_user_stats = {
+        row["username"]: (row["topic_count"], row["topic_thanks"])
+        for row in member_stats if row["topic_count"]
+    } if member_stats is not None else {
         username: (int(topic_count), max(0, int(thanks or 0)))
         for username, topic_count, thanks in source.execute(
             """
@@ -104,6 +110,9 @@ def build_scale_distribution(
         )
     }
     comment_user_stats = {
+        row["username"]: (row["comment_count"], row["comment_thanks"])
+        for row in member_stats if row["comment_count"]
+    } if member_stats is not None else {
         username: (int(comment_count), max(0, int(thanks or 0)))
         for username, comment_count, thanks in source.execute(
             """

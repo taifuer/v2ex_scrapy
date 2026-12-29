@@ -176,3 +176,4 @@ analysis/tokenizer_audits/
 analysis/data_audits/
 analysis/publication_exclusions.local.json
 analysis/v2ex-analysis/public/dynamic-*.json
+analysis/v2ex-analysis/.preview-data/

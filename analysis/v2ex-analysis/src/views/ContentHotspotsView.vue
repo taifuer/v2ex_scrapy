@@ -8,6 +8,8 @@ import DetailTrendHeader from "../components/DetailTrendHeader.vue"
 import LoadingState from "../components/LoadingState.vue"
 import PeriodSelect from "../components/PeriodSelect.vue"
 import RankedColumns from "../components/RankedColumns.vue"
+import ChangeSources from "../components/ChangeSources.vue"
+import { useRangeRelations } from "../services/useRangeRelations"
 import RepresentativeComments from "../components/RepresentativeComments.vue"
 import SearchSelect from "../components/SearchSelect.vue"
 import StageHotspots from "../components/StageHotspots.vue"
@@ -82,8 +84,6 @@ const props = defineProps<{
   fromPeriod: string
   toPeriod: string
   analysisEndPeriod: string
-  incompletePeriods?: string[]
-  incompleteLabels?: Record<string, string>
   grain: Grain
   selectedTerm: string
   comparedTerms: string[]
@@ -113,6 +113,7 @@ const analysisEndPeriod = computed(() => (
 
 const index = shallowRef<any>(null)
 const rows = shallowRef<HotspotRow[]>([])
+const firstRanksOnly = ref(false)
 const countRows = shallowRef<ContentCountRow[]>([])
 const annualRows = shallowRef<HotspotRow[]>([])
 const groupRows = shallowRef<ContentGroupRow[]>([])
@@ -395,11 +396,20 @@ const termNames = computed(() => {
 function resolveTerm(value: string) {
   return termNames.value.get(normalizeSearch(value)) || ""
 }
-const comparisonRelatedCounts = computed(() => new Map<string, number>(
-  (detail.value?.related_terms || []).map((item: any[]) => [String(item[0]), Number(item[1] || 0)]),
-))
+const { summary: relations, change, failed: relationFailed, retry: retryRelations } = useRangeRelations(
+  () => props.mode === "detail" ? detail.value?.relations : undefined,
+  () => ({ start: props.fromPeriod, end: props.toPeriod, complete: props.analysisEndPeriod, yearly: props.grain === "year" }),
+  ensureRuntime,
+)
+function openTermChange(period: string) {
+  if (period === props.selectedPeriod) return scrollToSection("content-representative-posts")
+  scrollToPostsAfterPeriodChange = true
+  emit("update:selectedPeriod", period)
+}
+const termPeers = computed(() => relations.value?.terms ?? detail.value?.related_terms ?? [])
+const comparisonRelatedCounts = computed(() => new Map<string, number>(termPeers.value))
 const comparisonSuggestedValues = computed(() =>
-  (detail.value?.related_terms || []).slice(0, 20).map((item: any[]) => String(item[0])),
+  termPeers.value.slice(0, 20).map((item: any[]) => String(item[0])),
 )
 const comparisonOptions = computed<SearchOption[]>(() => rankedTermOptions.value
   .map(({ value, label, meta, aliases }) => {
@@ -509,7 +519,7 @@ const relationOptions = computed<Array<{
       value: "terms" as const,
       label: "标题共现",
       title: "标题共现",
-      items: detail.value.related_terms || [],
+      items: termPeers.value,
       unit: "帖子",
       action: "term" as const,
     },
@@ -517,7 +527,7 @@ const relationOptions = computed<Array<{
       value: "topics" as const,
       label: "关联话题",
       title: "关联话题",
-      items: detail.value.topics || [],
+      items: relations.value?.topics ?? detail.value.topics ?? [],
       unit: "帖子",
       action: "tag" as const,
     },
@@ -542,14 +552,14 @@ const detailColumns = computed<RankedColumn[]>(() => detail.value ? [
       })),
   },
   {
-    key: "nodes", title: "主要节点", items: (detail.value.nodes || []).slice(0, 20).map((item: any[]) => ({
+    key: "nodes", title: "主要节点", items: (relations.value?.nodes ?? detail.value.nodes ?? []).slice(0, 20).map((item: any[]) => ({
       key: item[0], label: props.nodeLabel(item[0]), value: `${formatNumber(item[1])} 帖子`,
       action: props.canOpenNode(item[0]) ? `node:${item[0]}` : undefined,
       clickable: props.canOpenNode(item[0]),
     })),
   },
   {
-    key: "authors", title: "活跃用户", items: (detail.value.authors || []).slice(0, 20).map((item: any[]) => ({
+    key: "authors", title: "活跃用户", items: (relations.value?.authors ?? detail.value.authors ?? []).slice(0, 20).map((item: any[]) => ({
       key: item[0], label: item[0], value: `${formatNumber(item[1])} 帖子`, action: `member:${item[0]}`,
     })),
   },
@@ -829,15 +839,30 @@ async function renderTrend() {
   })
 }
 
-async function loadRows() {
+async function loadRows(initial = false) {
   if (props.mode !== "evolution") return
   if (!index.value || !props.fromPeriod || !props.toPeriod) return
   const requestId = ++rowsRequestId
   const initialLoad = rows.value.length === 0
   if (initialLoad) loading.value = true
   error.value = ""
+  let paintedGrain = ""
   try {
-    const momentumStart = shiftMonth(props.toPeriod, -23)
+    const recent = index.value.recent_heatmap
+    if (initial && recent && props.grain === "month" && recent.start === props.fromPeriod && recent.end === props.toPeriod) {
+      const ranks = await getJson(recent.file).catch(() => null)
+      if (requestId !== rowsRequestId) return
+      if (ranks && props.grain === "month") {
+        firstRanksOnly.value = true
+        rows.value = ranks.rows
+        loading.value = false
+        paintedGrain = "month"
+        await renderHeatmap()
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        if (requestId !== rowsRequestId) return
+      }
+    }
+    const momentumStart = shiftMonth(analysisEndPeriod.value, -23)
     const loadFrom = props.fromPeriod < momentumStart ? props.fromPeriod : momentumStart
     const start = Number(loadFrom.slice(0, 4))
     const end = Number(props.toPeriod.slice(0, 4))
@@ -853,6 +878,7 @@ async function loadRows() {
       })
     }))
     if (requestId !== rowsRequestId) return
+    firstRanksOnly.value = false
     rows.value = years.flatMap(year => yearCache.get(year)?.rows || [])
     countRows.value = years.flatMap(year => yearCache.get(year)?.counts || [])
     annualRows.value = years.flatMap(year => yearCache.get(year)?.annualRows || [])
@@ -867,7 +893,7 @@ async function loadRows() {
   }
   if (requestId !== rowsRequestId) return
   await nextTick()
-  await renderHeatmap()
+  if (paintedGrain !== props.grain) await renderHeatmap()
   if (requestId === rowsRequestId) await renderContentTrend()
   if (requestId === rowsRequestId && groupsRequested.value) void loadGroups()
 }
@@ -879,7 +905,7 @@ async function loadGroups() {
   groupsLoading.value = true
   groupsError.value = ""
   try {
-    const loadFrom = [props.fromPeriod, shiftMonth(props.toPeriod, -23)].sort()[0]
+    const loadFrom = [props.fromPeriod, shiftMonth(analysisEndPeriod.value, -23)].sort()[0]
     const years = Object.keys(index.value.year_shards || {})
       .filter(year => year >= loadFrom.slice(0, 4) && year <= props.toPeriod.slice(0, 4))
     await Promise.all(years.map(async year => {
@@ -1174,7 +1200,7 @@ onMounted(async () => {
   try {
     index.value = await getJson("dynamic-content-hotspots-index.json")
     if (props.mode === "evolution") {
-      await loadRows()
+      await loadRows(true)
     } else {
       mountingDetail = true
       const selected = resolveTerm(props.selectedTerm) || rankedTermOptions.value[0]?.value || ""
@@ -1234,8 +1260,9 @@ onBeforeUnmount(() => {
             </div>
           </header>
           <div id="content-hotspot-heatmap" class="chart content-hotspot-heatmap" :style="{ height: `${Math.max(360, 112 + topLimit * 30)}px` }"></div>
-          <RankedColumns :columns="contentEvolutionColumns" @select="selectRankedItem" />
-          <p class="chart-caption">热门关键词按所选区间的帖子数排序。上升和下降比较最近 12 个完整月与此前 12 个月的帖子占比，以所选结束月份为准，至少需有 20 个相关帖子。</p>
+          <RankedColumns v-if="!firstRanksOnly" :columns="contentEvolutionColumns" @select="selectRankedItem" />
+          <div v-else class="loading compact-loading"><span class="loading-spinner"></span></div>
+          <p class="chart-caption">热门关键词按所选区间的帖子数排序。上升和下降比较截至 {{ analysisEndPeriod }} 的 12 个月与此前 12 个月的帖子占比，至少需有 20 个相关帖子。</p>
         </article>
 
         <StageHotspots
@@ -1317,19 +1344,25 @@ onBeforeUnmount(() => {
             <div id="content-term-trend" class="chart compact-chart"></div>
             <TrendDataTable chart-id="content-term-trend" :metric="trendMetric" :periods="detailPeriodOptions" :selected-period="selectedPeriod" @select="emit('update:selectedPeriod', $event)" />
           </section>
-          <p class="topic-detail-scope-note detail-history-note"><strong>全历史关联</strong>{{ formatNumber(detail.total) }} 个帖子{{ detailMatchDescription }}。{{ detailFamilyDescription }}标题共现按同一标题包含两个词的帖子数计算；关联话题来自帖子原始标签。</p>
-          <div v-if="relationOptions.length" class="content-relation-toolbar">
-            <span>关联数据</span>
-            <div class="segmented compact-segmented" aria-label="关键词关联维度">
-              <button
-                v-for="option in relationOptions"
-                :key="option.value"
-                :class="{ active: relationMode === option.value }"
-                @click="relationMode = option.value"
-              >{{ option.label }}</button>
+          <ChangeSources v-if="change" :change="change" :node-label="nodeLabel"
+            :can-select="detailPeriodOptions.includes(change.period)" @select="openTermChange" />
+          <LoadingState v-if="relationFailed" inline label="区间关联数据加载失败。" @retry="retryRelations" />
+          <p v-else-if="detail.relations && !relations" class="empty-state">正在加载关联数据</p>
+          <template v-else>
+            <p class="topic-detail-scope-note detail-history-note"><strong>{{ relations ? "区间关联" : "全历史关联" }}</strong>{{ formatNumber(relations?.total ?? detail.total) }} 个帖子{{ detailMatchDescription }}。{{ detailFamilyDescription }}标题共现按同一标题包含两个词的帖子数计算。{{ relations ? "活跃用户至少发过 2 个相关帖子。" : "" }}</p>
+            <div v-if="relationOptions.length" class="content-relation-toolbar">
+              <span>关联数据</span>
+              <div class="segmented compact-segmented" aria-label="关键词关联维度">
+                <button
+                  v-for="option in relationOptions"
+                  :key="option.value"
+                  :class="{ active: activeRelation?.value === option.value }"
+                  @click="relationMode = option.value"
+                >{{ option.label }}</button>
+              </div>
             </div>
-          </div>
-          <RankedColumns :columns="detailColumns" scope="全历史" @select="selectRankedItem" />
+            <RankedColumns :columns="detailColumns" @select="selectRankedItem" />
+          </template>
           <section id="content-representative-posts" class="topic-detail-posts content-hotspot-posts representative-posts-anchor">
             <header class="content-section-header">
               <div><h3>{{ detailPostsTitle }}</h3><p>{{ detailPostsDescription }}</p></div>
@@ -1340,8 +1373,6 @@ onBeforeUnmount(() => {
                 hide-label
                 :periods="detailPeriodOptions"
                 :option-labels="detailPeriodLabels"
-                :incomplete-periods="incompletePeriods"
-                :incomplete-labels="incompleteLabels"
               />
             </header>
             <div v-if="periodPostsLoading" class="loading compact-loading"><span class="loading-spinner"></span></div>

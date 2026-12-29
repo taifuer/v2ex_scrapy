@@ -39,6 +39,28 @@ class TitleKeywordQualityTest(unittest.TestCase):
         cases = load_gold(ROOT / "tests" / "title_keyword_boundaries.jsonl")
         self.assertEqual(evaluate(cases, self.tokenizer)["differences"], [])
 
+    def test_product_aliases_and_automation_context(self):
+        for title, present, absent in [
+            ("用 EVEngine+AI 写游戏", {"AI"}, {"EVEngine+AI"}),
+            ("用 C++ 写程序", {"C++"}, {"AI"}),
+            ("指纹浏览器-多 Agent 操控", {"Agent"}, set()),
+            ("让 agent 自动化你的浏览器", {"Agent"}, set()),
+            ("浏览器 User-Agent 请求头", set(), {"Agent"}),
+            ("从 PDD、SDD 到多 Agent 并行开发", {"Agent"}, {"拼多多"}),
+            ("在 PDD 下单手机", {"拼多多"}, set()),
+            ("CC/Codex 如何提交 PR", {"Claude Code", "Codex"}, set()),
+            ("网站遭到 CC 攻击，Claude 的建议", set(), {"Claude Code"}),
+            ("Claude 与 example.cc", set(), {"Claude Code"}),
+            ("Agy 额度重置", {"Antigravity"}, set()),
+            ("Agy 这个缩写", set(), {"Antigravity"}),
+            ("Neon 数据库体验", set(), {"Gemini"}),
+            ("Gemini 4 Neon 使用体验", {"Gemini"}, {"Neon"}),
+        ]:
+            with self.subTest(title=title):
+                tokens = self.tokenizer.tokenize(title)
+                self.assertTrue(present <= tokens, tokens)
+                self.assertFalse(absent & tokens, tokens)
+
     def test_unrelated_dictionary_additions_do_not_shift_chinese_segmentation(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory)

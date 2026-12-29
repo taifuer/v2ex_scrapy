@@ -369,7 +369,7 @@ class AnalysisBuildTest(unittest.TestCase):
         self.assertNotIn("representative_post", tables)
         connection.close()
 
-    def test_monthly_comment_rankings_exclude_incomplete_periods(self):
+    def test_monthly_and_annual_comment_rankings_include_latest_month(self):
         source = sqlite3.connect(":memory:")
         source.executescript(
             """
@@ -387,9 +387,9 @@ class AnalysisBuildTest(unittest.TestCase):
         )
 
         with patch("analysis.builders.comments.comment_text", side_effect=lambda text: text) as parse:
-            heaps, annual = build_period_comment_heaps(source, "2026-08", "2026-07")
+            heaps, annual = build_period_comment_heaps(source, "2026-08")
         self.assertEqual(set(heaps), {"2026-07", "2026-08"})
-        self.assertEqual([item[1] for item in annual["2026"]], [1])
+        self.assertEqual({item[1] for item in annual["2026"]}, {1, 2})
         self.assertIs(heaps["2026-07"][0][2], annual["2026"][0][2])
         self.assertEqual(parse.call_count, 2)
         source.close()

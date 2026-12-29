@@ -25,8 +25,6 @@ const props = defineProps<{
   selectedPeriod: string
   periodOptions: string[]
   periodLabels: Record<string, string>
-  incompletePeriods?: string[]
-  incompleteLabels?: Record<string, string>
   periodPosts: RepresentativePost[]
   periodPostsLoading: boolean
   periodPostsError: string
@@ -123,8 +121,6 @@ onMounted(() => emit("ready"))
               hide-label
               :periods="periodOptions"
               :option-labels="periodLabels"
-              :incomplete-periods="incompletePeriods"
-              :incomplete-labels="incompleteLabels"
               @update:model-value="emit('update:selectedPeriod', $event)"
             />
           </header>

@@ -28,6 +28,7 @@ from analysis.publication import (
     load_publication_policy,
     require_publication_rebuild,
 )
+from analysis.builders.relations import RelationHistory
 
 if __package__:
     from .builders.evolution import EVOLUTION_FORMAT_VERSION, export_evolution_shards
@@ -322,6 +323,16 @@ def load_dynamic_overview_activity() -> dict:
     for name in output.get("row_shards", {}).values():
         rows.extend(load_json(PUBLIC_DIR / name).get("rows", []))
     return {**output, "rows": rows}
+
+
+def activity_hour_totals(rows: list) -> list[list[int]]:
+    """One [posts, comments] pair per hour, starting at Monday 00:00."""
+    totals = [[0, 0] for _ in range(7 * 24)]
+    for _, weekday, hour, posts, comments in rows:
+        counts = totals[weekday * 24 + hour]
+        counts[0] += posts
+        counts[1] += comments
+    return totals
 
 
 def source_fingerprint() -> dict[str, int]:
@@ -1493,10 +1504,7 @@ def update_content_hotspots(write_component: bool = True):
         metadata["default_end_period"],
         metadata["end_period"],
     )
-    write_content_hotspot_audit(
-        PUBLIC_DIR,
-        ANALYSIS_DIR / "content_hotspot_audit.md",
-    )
+    write_content_hotspot_audit(PUBLIC_DIR, ANALYSIS_DIR / "content_hotspot_audit.md")
     refresh_period_ranking_content()
     build_search_suggestions()
     if write_component:
@@ -1662,6 +1670,9 @@ def update_observations(write_component: bool = True):
     # Full builds publish this snapshot first; the presentation validates its cutoff.
     scale_path = PUBLIC_DIR / "dynamic-scale-distribution.json"
     scale = load_json(scale_path) if scale_path.is_file() else {}
+    if "completed" in scale:
+        scale = scale["completed"]
+        overview["metadata"]["participant_count"] = scale["metadata"]["counts"]["participants"]
     lifecycle = load_json(PUBLIC_DIR / "dynamic-lifecycle.json")
     from analysis.builders.lifecycle_coverage import prepare_lifecycle_source
     with connect_public_source(SOURCE_DB) as source:
@@ -1943,7 +1954,6 @@ def update_entity_comments(title_tokens_ready: bool = False, write_component: bo
     overview = load_json(PUBLIC_DIR / "dynamic-overview.json")
     metadata = overview["metadata"]
     cutoff = period_end_timestamp(metadata["end_period"])
-    annual_cutoff = period_end_timestamp(metadata["default_end_period"])
     tag_index_path = PUBLIC_DIR / "dynamic-tag-detail-index.json"
     content_index_path = PUBLIC_DIR / "dynamic-content-hotspots-index.json"
     node_index_path = PUBLIC_DIR / "dynamic-node-detail-index.json"
@@ -2016,7 +2026,6 @@ def update_entity_comments(title_tokens_ready: bool = False, write_component: bo
         tag_stopwords,
         cutoff,
         monthly_limits,
-        annual_cutoff,
     )
     selected_ids = {
         comment_id
@@ -2133,7 +2142,7 @@ def update_entity_comments(title_tokens_ready: bool = False, write_component: bo
 def update_member_profiles(title_tokens_ready: bool = False, write_component: bool = True):
     community = load_json(PUBLIC_DIR / "dynamic-community.json")
     overview = load_json(PUBLIC_DIR / "dynamic-overview.json")
-    default_end = overview["metadata"]["default_end_period"]
+    default_end = overview["metadata"]["end_period"]
     preview_cutoff = period_end_timestamp(overview["metadata"]["end_period"])
     default_periods = {
         row["period"] for row in overview["periods"] if row["period"] <= default_end
@@ -2442,7 +2451,6 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
     overview_metadata = load_json(
         PUBLIC_DIR / "dynamic-overview.json"
     )["metadata"]
-    default_end_period = overview_metadata["default_end_period"]
     preview_end_period = overview_metadata["end_period"]
     content_index = load_json(PUBLIC_DIR / "dynamic-content-hotspots-index.json")
     selected_content_terms = content_display_terms(content_index)
@@ -2462,6 +2470,7 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
     }
     related = defaultdict(lambda: defaultdict(int))
     related_content = defaultdict(lambda: defaultdict(int))
+    relation_history = RelationHistory("tag")
     nodes = defaultdict(lambda: defaultdict(int))
     authors = defaultdict(lambda: defaultdict(int))
     post_heaps: dict[tuple[str, str], list] = defaultdict(list)
@@ -2513,8 +2522,7 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
             }
             score = engagement_score(row)
             post["score"] = round(score, 3)
-            if period <= default_end_period:
-                push_tag_representative_candidates(post_heaps, detail_tags, post, score)
+            push_tag_representative_candidates(post_heaps, detail_tags, post, score)
             for tag in detail_tags:
                 push_tag_monthly_representative_candidates(
                     monthly_post_heaps,
@@ -2526,6 +2534,7 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
                     ),
                 )
         for tag in detail_tags:
+            relation_history.add(tag, period, detail_tags - {tag}, title_terms, node, row["author"])
             nodes[tag][node] += 1
             if row["author"]:
                 authors[tag][row["author"]] += 1
@@ -2565,6 +2574,7 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
             "tag": tag,
             "total": tag_totals[tag],
             "rows": rows_by_tag[tag],
+            "relations": relation_history.export(tag, selected_content_terms, authors[tag], PUBLIC_DIR, write_json),
             "related": sorted(related[tag].items(), key=lambda item: (-item[1], item[0]))[:TAG_DETAIL_LIST_LIMIT],
             "related_content": sorted(
                 related_content[tag].items(),
@@ -2583,6 +2593,7 @@ def update_tag_details(title_tokens_ready: bool = False, write_component: bool =
         }
 
     write_json(PUBLIC_DIR / "dynamic-tag-detail-index.json", index_output)
+    remove_stale_json("dynamic-relations-tag-*.json", relation_history.files)
     for bucket, payload in buckets.items():
         write_json(PUBLIC_DIR / f"dynamic-tag-details-{bucket}.json", payload)
     for bucket, payload in monthly_buckets.items():
@@ -2613,7 +2624,6 @@ def update_node_details(title_tokens_ready: bool = False, write_component: bool 
     overview_metadata = load_json(
         PUBLIC_DIR / "dynamic-overview.json"
     )["metadata"]
-    default_end_period = overview_metadata["default_end_period"]
     preview_end_period = overview_metadata["end_period"]
     node_totals = defaultdict(int)
     node_rows = defaultdict(list)
@@ -2700,13 +2710,12 @@ def update_node_details(title_tokens_ready: bool = False, write_component: bool 
         }
         score = engagement_score(row)
         post["score"] = round(score, 3)
-        if period <= default_end_period:
-            push_top(post_heaps[node], (score, row["id"], post), NODE_DETAIL_POST_LIMIT)
-            push_top(
-                annual_post_heaps[(node, period[:4])],
-                (score, row["id"], post),
-                NODE_REPRESENTATIVE_POSTS_PER_YEAR,
-            )
+        push_top(post_heaps[node], (score, row["id"], post), NODE_DETAIL_POST_LIMIT)
+        push_top(
+            annual_post_heaps[(node, period[:4])],
+            (score, row["id"], post),
+            NODE_REPRESENTATIVE_POSTS_PER_YEAR,
+        )
         push_top(
             monthly_post_heaps[(node, period)],
             (score, row["id"], post),
@@ -2926,19 +2935,16 @@ def build(
         post["score"] = round(score, 3)
         if node.casefold() not in EXCLUDED_REPRESENTATIVE_NODES:
             push_top(monthly_score_heaps[period], (score, row["id"], post))
-            if period <= default_end_candidate:
-                year = period[:4]
-                push_top(annual_score_heaps[year], (score, row["id"], post))
+            push_top(annual_score_heaps[period[:4]], (score, row["id"], post))
             for metric in MONTHLY_POST_METRICS:
                 push_top(
                     monthly_post_heaps[(period, metric)],
                     (max(0, row[metric]), row["id"], post),
                 )
-                if period <= default_end_candidate:
-                    push_top(
-                        annual_post_heaps[(period[:4], metric)],
-                        (max(0, row[metric]), row["id"], post),
-                    )
+                push_top(
+                    annual_post_heaps[(period[:4], metric)],
+                    (max(0, row[metric]), row["id"], post),
+                )
 
         for metric in INTERACTION_POST_METRICS:
             if metric != "score" and row[metric] < 0:
@@ -2968,12 +2974,12 @@ def build(
     top_tags = {tag for tag, _ in selected_tag_items}
     progress.step("aggregate comments, members, and lifecycle metrics")
     comment_stats = {
-        period: (count, thank_count, thanked_count)
-        for period, count, thank_count, thanked_count in source.execute(
+        period: (count, thank_count, thanked_count, last_at)
+        for period, count, thank_count, thanked_count, last_at in source.execute(
             """
             SELECT strftime('%Y-%m', create_at, 'unixepoch', '+8 hours'),
                    COUNT(*), SUM(MAX(0, thank_count)),
-                   SUM(CASE WHEN thank_count > 0 THEN 1 ELSE 0 END)
+                   SUM(CASE WHEN thank_count > 0 THEN 1 ELSE 0 END), MAX(create_at)
             FROM comment
             WHERE create_at >= ? AND create_at < ?
             GROUP BY 1
@@ -2982,6 +2988,7 @@ def build(
         )
     }
     comment_period = {period: values[0] for period, values in comment_stats.items()}
+    latest_comment_at = max((values[3] for values in comment_stats.values()), default=None)
     member_period = dict(
         source.execute(
             """
@@ -3186,18 +3193,23 @@ def build(
         )
     ]
     monthly_comment_heaps, annual_comment_heaps = build_period_comment_heaps(
-        source, preview_end_candidate, default_end_candidate
+        source, preview_end_candidate
     )
     PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
     member_ranges = {}
     member_rank_rows, member_concentration_rows = build_member_ranking_data(
-        source, default_end_period=default_end_candidate, preview_end_period=preview_end_candidate,
+        source, default_end_period=preview_end_candidate, preview_end_period=preview_end_candidate,
         write_year=member_range_writer(member_ranges),
     )
-    annual_activity = build_annual_activity(source, default_end_candidate, period_metrics)
+    annual_activity = build_annual_activity(source, preview_end_candidate, period_metrics)
     scale_distribution_output = build_scale_distribution(
-        source, tags, nodes, default_end_candidate
+        source, tags, nodes, preview_end_candidate, member_stats=member_stats
     )
+    if default_end_candidate < preview_end_candidate:
+        # The retrospective uses a complete-month window even when reports show live totals.
+        scale_distribution_output["completed"] = build_scale_distribution(
+            source, tags, nodes, default_end_candidate
+        )
     source.close()
     progress.step("write core analytics tables and period rankings")
 
@@ -3317,6 +3329,10 @@ def build(
             "topic_data_through": datetime.fromtimestamp(
                 latest_topic_at or data_as_of, LOCAL_TIMEZONE
             ).isoformat(timespec="seconds"),
+            "comment_data_through": (
+                datetime.fromtimestamp(latest_comment_at, LOCAL_TIMEZONE).isoformat(timespec="seconds")
+                if latest_comment_at else None
+            ),
             "participant_count": scale_distribution_output["metadata"]["counts"]["participants"],
         },
         "periods": [
@@ -3506,7 +3522,10 @@ def build(
     activity_row_shards: dict[str, list] = defaultdict(list)
     for row in overview_activity_output["rows"]:
         activity_row_shards[row[0][:4]].append(row)
-    overview_activity_index = {"row_shards": {}}
+    overview_activity_index = {
+        "row_shards": {},
+        "all_hours": activity_hour_totals(overview_activity_output["rows"]),
+    }
     for year, rows in sorted(activity_row_shards.items()):
         name = f"dynamic-overview-activity-rows-{year}.json"
         write_json(PUBLIC_DIR / name, {"rows": rows})
@@ -3536,7 +3555,7 @@ def build(
         build_monthly_summaries(topics_output, nodes_output, community_output),
     )
     annual_summaries = build_annual_summaries(
-        topics_output, nodes_output, community_output, overview["metadata"]["default_end_period"]
+        topics_output, nodes_output, community_output, overview["metadata"]["end_period"]
     )
     for year, activity in annual_activity.items():
         annual_summaries.setdefault(
@@ -3692,6 +3711,13 @@ def upgrade_dashboard_exports():
     """Bring existing snapshots up to date without rerunning title segmentation."""
     from analysis.content_hotspots import term_detail_bucket
 
+    activity_path = PUBLIC_DIR / "dynamic-overview-activity.json"
+    activity_index = load_json(activity_path)
+    if "all_hours" not in activity_index:
+        activity_index["all_hours"] = activity_hour_totals(load_dynamic_overview_activity()["rows"])
+        write_json(activity_path, activity_index)
+        write_manifest("overview_activity")
+
     index_path = PUBLIC_DIR / "dynamic-content-hotspots-index.json"
     index = load_json(index_path)
     terms = index["terms"]
@@ -3732,7 +3758,7 @@ def update_community_rankings():
     output["rank_rows"], output["concentration_rows"] = build_member_ranking_data(
         source,
         limit,
-        overview["metadata"]["default_end_period"],
+        overview["metadata"]["end_period"],
         overview["metadata"]["end_period"],
         write_year=member_range_writer(output["range_shards"]),
     )
@@ -3759,7 +3785,6 @@ def update_period_rankings():
     annual_score_heaps: dict[str, list] = defaultdict(list)
     annual_metric_heaps: dict[tuple[str, str], list] = defaultdict(list)
     overview = load_json(PUBLIC_DIR / "dynamic-overview.json")
-    default_end_period = overview["metadata"]["default_end_period"]
     preview_end_period = overview["metadata"]["end_period"]
     source = connect_public_source(SOURCE_DB)
     source.row_factory = sqlite3.Row
@@ -3789,15 +3814,13 @@ def update_period_rankings():
         }
         push_top(score_heaps[period], (score, row["id"], post))
         year = period[:4]
-        if period <= default_end_period:
-            push_top(annual_score_heaps[year], (score, row["id"], post))
+        push_top(annual_score_heaps[year], (score, row["id"], post))
         for metric in MONTHLY_POST_METRICS:
             entry = (max(0, row[metric]), row["id"], post)
             push_top(metric_heaps[(period, metric)], entry)
-            if period <= default_end_period:
-                push_top(annual_metric_heaps[(year, metric)], entry)
-    comment_heaps, annual_comment_heaps = build_period_comment_heaps(source, preview_end_period, default_end_period)
-    annual_activity = build_annual_activity(source, default_end_period, (row["period"] for row in overview["periods"]))
+            push_top(annual_metric_heaps[(year, metric)], entry)
+    comment_heaps, annual_comment_heaps = build_period_comment_heaps(source, preview_end_period)
+    annual_activity = build_annual_activity(source, preview_end_period, (row["period"] for row in overview["periods"]))
     source.close()
     topics = load_dynamic_topics()
     nodes = load_dynamic_nodes()
@@ -3809,7 +3832,7 @@ def update_period_rankings():
         build_monthly_summaries(topics, nodes, community),
     )
     annual_summaries = build_annual_summaries(
-        topics, nodes, community, default_end_period
+        topics, nodes, community, preview_end_period
     )
     for year, activity in annual_activity.items():
         annual_summaries.setdefault(

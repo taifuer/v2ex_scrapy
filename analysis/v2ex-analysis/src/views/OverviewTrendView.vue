@@ -33,7 +33,7 @@ onMounted(() => emit("ready"))
       <MetricTile label="帖子" :value="formatNumber(summary.topics)" :delta="change('topics')" />
       <MetricTile label="评论" :value="formatNumber(summary.comments)" :delta="change('comments')" />
       <MetricTile label="新增成员" :value="formatNumber(summary.members)" :delta="change('members')" />
-      <MetricTile label="点击" :value="formatNumber(summary.clicks)" note="帖子累计浏览量" compact />
+      <MetricTile label="点击" :value="formatNumber(summary.clicks)" compact />
       <MetricTile label="收藏" :value="formatNumber(summary.favorites)" :delta="change('favorites')" />
       <MetricTile label="帖子感谢" :value="formatNumber(summary.thanks)" :delta="change('thanks')" />
     </div>

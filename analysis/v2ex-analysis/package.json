@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "dev:latest": "VITE_PREVIEW_INCOMPLETE_PERIODS=true vite",
+    "dev:latest": "vite",
     "build": "run-p type-check build-only",
     "preview": "vite preview",
     "build-only": "vite build",

@@ -114,6 +114,21 @@ test("keeps narrow-screen section links on one scrollable row", async ({ page })
   await expect(nav.locator("a").last()).toHaveAttribute("aria-current", "location")
 })
 
+for (const [type, query] of [["term", "content-detail&term=AI"], ["tag", "topic-detail&tag=AI"]]) {
+  test(`retries ${type} relations without replacing the trend or displaying stale counts`, async ({ page }) => {
+    const route = `**/dynamic-relations-${type}-*.json*`
+    await page.route(route, request => request.fulfill({ status: 503 }))
+    await page.goto(`/?tab=content&view=${query}`, { waitUntil: "domcontentloaded" })
+    const retry = page.locator(".inline-load-error").filter({ hasText: "区间关联数据加载失败" })
+    await expect(retry).toBeVisible()
+    await expect(page.locator(".topic-detail-scope-note")).toHaveCount(0)
+    await expect(page.locator("#content-term-trend canvas, #topic-detail-trend canvas").first()).toBeVisible()
+    await page.unroute(route)
+    await retry.getByRole("button", { name: "重试" }).click()
+    await expect(page.locator(".topic-detail-scope-note")).toContainText("区间关联")
+  })
+}
+
 test("starts the chart runtime while keyword details are still loading", async ({ page }) => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })

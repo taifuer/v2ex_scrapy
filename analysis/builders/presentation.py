@@ -12,6 +12,7 @@ from analysis.publication import connect_public_source
 
 from .common import LOCAL_TIMEZONE, comment_prose_text, comment_text, month_for
 from .rankings import percent_change
+from .relations import ranked_relations
 from .topics import matches_topic_group, matching_group_topics
 
 
@@ -191,18 +192,32 @@ def _keyword_context(public_dir: Path, counts: dict, names: tuple[str, ...]) -> 
         expected = {period: value for (period, term), value in counts.items() if term == name and value}
         actual = {row[0]: row[2] for row in detail.get("rows", []) if row[2]}
         total = sum(expected.values())
-        # Nodes and related terms cover the entire shard, including any preview months.
-        if not total or actual != expected or detail.get("total") != total:
+        if not total or sum(actual.values()) != detail.get("total"):
             continue
-        nodes = dict(detail.get("nodes", []))
+        if actual == expected:
+            nodes = dict(detail.get("nodes", []))
+            related = detail.get("related_terms", [])
+        else:
+            # The deck ends at the last complete month. Never use an all-time
+            # ranking for that window if the live dashboard includes newer posts.
+            if not detail.get("relations") or any(actual.get(p) != n for p, n in expected.items()):
+                continue
+            history = _read_json(public_dir / detail["relations"])
+            if not history:
+                continue
+            nodes = dict(ranked_relations(history, set(expected), 2))
+            if sum(nodes.values()) != total:
+                continue
+            related = ranked_relations(history, set(expected), 1)[:20]
         if any(type(value) is not int or not 0 <= value <= total for value in nodes.values()):
             continue
         if sum(nodes.values()) > total:
             continue
-        related = detail.get("related_terms", [])
         monthly = {}
         # A sparse series is usable only when it reconciles to the full pair count.
         for other, values in detail.get("related_months", {}).items():
+            if actual != expected and isinstance(values, dict):
+                values = {p: value for p, value in values.items() if p in expected}
             if (isinstance(values, dict) and values
                     and all(type(n) is int and 0 < n <= min(expected.get(p, 0), counts.get((p, other), 0))
                             for p, n in values.items())

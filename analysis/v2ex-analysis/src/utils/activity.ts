@@ -20,19 +20,24 @@ export function weekdayCounts(periods: string[], through?: string) {
 
 type ActivityRow = [period: string, weekday: number, hour: number, topics: number, comments: number]
 
-export function activityGrid(rows: ActivityRow[], periods: string[], metric: "topics" | "comments", through?: string) {
-  const selected = new Set(periods)
+export function activityGrid(
+  rows: ActivityRow[], periods: string[], metric: "topics" | "comments", through?: string,
+  allHours?: [number, number][],
+) {
   const occurrences = weekdayCounts(periods, through)
   const totals = weekdays.map(() => 0)
-  const data = Array.from({ length: 168 }, (_, i) => [i % 24, Math.floor(i / 24), 0])
   const topics = metric === "topics"
+  const data = Array.from({ length: 168 }, (_, i) => [i % 24, Math.floor(i / 24), allHours?.[i][topics ? 0 : 1] ?? 0])
   const label = topics ? "发帖" : "评论"
   const unit = topics ? " 帖" : " 条"
+  if (!allHours) {
+    const selected = new Set(periods)
+    for (const [period, weekday, hour, posts, comments] of rows) {
+      if (selected.has(period)) data[weekday * 24 + hour][2] += topics ? posts : comments
+    }
+  }
   let total = 0
-  for (const [period, weekday, hour, posts, comments] of rows) {
-    if (!selected.has(period)) continue
-    const value = topics ? posts : comments
-    data[weekday * 24 + hour][2] += value
+  for (const [, weekday, value] of data) {
     totals[weekday] += value
     total += value
   }

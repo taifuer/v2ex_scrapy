@@ -22,6 +22,7 @@ from analysis.builders.common import month_for  # noqa: E402
 from analysis.builders.rankings import engagement_score  # noqa: E402
 from analysis.builders.schema import ANALYTICS_SCHEMA_VERSION  # noqa: E402
 from analysis.content_hotspot_audit import coverage_text  # noqa: E402
+from analysis.builders.relations import ranked_relations  # noqa: E402
 from analysis.publication import require_publication_rebuild  # noqa: E402
 
 PUBLIC_DIR = ROOT / "analysis" / "v2ex-analysis" / "public"
@@ -49,9 +50,9 @@ def validate_period_post_ranking(metric: str, ranking: list[int], posts: dict, p
         require(all(posts[post_id][metric] >= minimum for post_id in ranking), f"below-threshold {metric}: {period}")
 
 
-def validate_annual_keyword_rows(year: str, rows: list, completed_years: set[str]):
+def validate_annual_keyword_rows(year: str, rows: list, published_years: set[str]):
     require(all(len(row) == 12 and row[0] == year for row in rows), f"invalid annual content hotspot row: {year}")
-    require(bool(rows) == (year in completed_years), f"annual content rows do not match completed coverage: {year}")
+    require(bool(rows) == (year in published_years), f"annual content rows do not match published coverage: {year}")
 
 
 def validate_ai_presentation(presentation: dict, details: dict, months: list[str]):
@@ -228,8 +229,7 @@ def validate_period_representative_comments(
     payload: dict,
     entity: str,
     monthly_counts: dict[str, int],
-    default_end_period: str,
-    preview_end_period: str,
+    end_period: str,
 ):
     rankings = payload.get("comment_rankings", {}).get(entity)
     comment_payloads = payload.get("comment_payloads")
@@ -245,7 +245,7 @@ def validate_period_representative_comments(
             f"representative comment period has no related posts: {entity} {period}",
         )
         require(
-            period <= (preview_end_period if is_month else default_end_period[:4]),
+            period <= (end_period if is_month else end_period[:4]),
             f"future representative comment period: {entity} {period}",
         )
         if is_month:
@@ -295,6 +295,44 @@ def validate_period_representative_comments(
         )
 
 
+def validate_relations(detail, expected_total, published_months):
+    name = detail["relations"]
+    payload = load(name)
+    labels = payload["labels"]
+    expected = {row[0]: row[2] for row in detail["rows"]}
+    require(sum(expected.values()) == expected_total == detail["total"], f"index total mismatch: {name}")
+    require(set(expected) <= published_months, f"out-of-range detail: {name}")
+    actual = {}
+    for period, *groups in payload["rows"]:
+        require(period not in actual and len(groups) == len(labels) == 4, f"invalid relation row: {name}")
+        for dimension, values in enumerate(groups):
+            require(len(values) % 2 == 0 and all(
+                0 <= key < len(labels[dimension]) and count > 0
+                for key, count in zip(values[::2], values[1::2])
+            ), f"invalid relation pair: {name}")
+        actual[period] = sum(groups[2][1::2])
+    require(actual == expected, f"monthly node totals do not match trend: {name}")
+
+
+def validate_recent_heatmap(index, kind, periods, rows):
+    months = [p["period"] for p in periods[-60:]]
+    filename = f"dynamic-{kind}-recent-heatmap.json"
+    require(index.get("recent_heatmap") == {"file": filename, "start": months[0], "end": months[-1]},
+            f"wrong recent {kind} heatmap window")
+    snapshot = load(filename)
+    recent = [row for row in rows if months[0] <= row[0] <= months[-1]]
+    if kind == "topic":
+        counts = defaultdict(list)
+        for row in recent:
+            counts[row[0]].append(row[2])
+        thresholds = {period: sorted(values, reverse=True)[:30][-1] for period, values in counts.items()}
+        expected = [row[:4] for row in recent if row[2] >= thresholds[row[0]]]
+        require(snapshot["active"] == len({row[1] for row in recent if row[2]}), "wrong recent topic count")
+    else:
+        expected = [row for row in recent if 0 < row[9] <= 30]
+    require(sorted(snapshot["rows"]) == sorted(expected), f"recent {kind} ranks differ from yearly shards")
+
+
 def validate():
     manifest = load("dynamic-manifest.json")
     require(manifest["schema_version"] == ANALYTICS_SCHEMA_VERSION, "unsupported analytics schema version")
@@ -305,19 +343,22 @@ def validate():
     require(periods and all(PERIOD_RE.match(row["period"]) for row in periods), "invalid overview periods")
     metadata = overview["metadata"]
     published_months = {row["period"] for row in periods}
-    complete_years = {p[:4] for p in published_months if p <= metadata["default_end_period"]}
+    published_years = {p[:4] for p in published_months}
     require(metadata["default_end_period"] <= metadata["end_period"], "default period exceeds data range")
+    require(max(published_months) == metadata["end_period"], "latest published month is stale")
     require(
         str(metadata.get("topic_data_through", ""))[:7] == metadata["end_period"],
         "topic data cutoff does not match the latest period",
     )
-    if metadata.get("incomplete_periods"):
-        require(metadata["default_end_period"] < metadata["end_period"], "incomplete period was not excluded by default")
-        require(
-            metadata["incomplete_periods"]
-            == [row["period"] for row in periods if row["period"] > metadata["default_end_period"]],
-            "incomplete period metadata is inconsistent",
-        )
+    require(
+        metadata["incomplete_periods"]
+        == [row["period"] for row in periods if row["period"] > metadata["default_end_period"]],
+        "incomplete period metadata is inconsistent",
+    )
+    require(
+        str(metadata.get("comment_data_through", ""))[:7] == max(row["period"] for row in periods if row["comment_count"]),
+        "comment data cutoff does not match the latest comments",
+    )
     overview_activity_index = load("dynamic-overview-activity.json")
     require(
         "rows" not in overview_activity_index,
@@ -339,12 +380,27 @@ def validate():
         overview_activity and all(len(row) == 5 and row[0] in published_months for row in overview_activity),
         "invalid overview activity rows",
     )
+    all_hours = overview_activity_index.get("all_hours", [])
+    by_hour = defaultdict(lambda: [0, 0])
+    for _, weekday, hour, posts, comments in overview_activity:
+        by_hour[weekday, hour][0] += posts
+        by_hour[weekday, hour][1] += comments
+    require(
+        all_hours == [by_hour[day, hour] for day in range(7) for hour in range(24)],
+        "all-time activity heatmap does not match annual shards",
+    )
+    for column, key in enumerate(("topic_count", "comment_count")):
+        require(sum(pair[column] for pair in all_hours) == sum(row[key] for row in periods),
+                f"activity heatmap disagrees with monthly {key}")
 
     distribution = load("dynamic-scale-distribution.json")
     distribution_metadata = distribution.get("metadata", {})
     require(distribution_metadata.get("scope") == "complete_history", "invalid scale distribution scope")
     require(distribution_metadata.get("start_period") == metadata["start_period"], "scale distribution start is stale")
-    require(distribution_metadata.get("end_period") == metadata["default_end_period"], "scale distribution end is stale")
+    require(distribution_metadata.get("end_period") == metadata["end_period"], "scale distribution end is stale")
+    for name, field in (("posts", "topic_count"), ("comments", "comment_count")):
+        require(distribution_metadata["counts"][name] == sum(row[field] for row in periods),
+                f"scale distribution disagrees with monthly {name}")
     require(
         metadata.get("participant_count") == distribution_metadata.get("counts", {}).get("participants"),
         "overview participant count does not match scale distribution",
@@ -517,6 +573,7 @@ def validate():
             payload.get("stage_hotspots", {}).get("year", [])
         )
     require(topic_rows, "topic trend rows missing")
+    validate_recent_heatmap(topics, "topic", periods, topic_rows)
     require({row[1] for row in topic_group_topic_rows} == topic_group_names, "topic group topic rows missing")
     validate_stage_hotspots(
         topic_stage_hotspots,
@@ -615,7 +672,9 @@ def validate():
     for term, entry in content_index["terms"].items():
         for alias in entry.get("aliases", []):
             require(names.setdefault(alias.casefold(), term) == term, f"ambiguous keyword alias: {alias}")
-    for alias, canonical in {"btc": "比特币", "mbp": "MacBook Pro", "b 站": "Bilibili"}.items():
+    for alias, canonical in {
+        "btc": "比特币", "mbp": "MacBook Pro", "b 站": "Bilibili", "cc": "Claude Code", "agy": "Antigravity",
+    }.items():
         require(names.get(alias) == canonical, f"missing keyword alias: {alias}")
     content_families = {
         item.get("term"): item.get("members", [])
@@ -716,7 +775,12 @@ def validate():
             groups = load(group_name)
             require(all(groups.get(key) == payload.get(key, []) for key in ("group_rows", "group_term_rows")), f"content group counts differ: {year}")
         require(all(len(row) == 12 and row[0].startswith(f"{year}-") for row in rows), f"invalid content hotspot row: {year}")
-        validate_annual_keyword_rows(year, annual_rows, complete_years)
+        validate_annual_keyword_rows(year, annual_rows, published_years)
+        annual_counts = Counter()
+        for row in rows:
+            annual_counts[row[1]] += row[2]
+        require(all(annual_counts[row[1]] == row[2] for row in annual_rows),
+                f"annual keyword counts disagree with monthly data: {year}")
         group_rows = payload.get("group_rows", [])
         group_term_rows = payload.get("group_term_rows", [])
         require(
@@ -744,6 +808,7 @@ def validate():
             payload.get("stage_hotspots", {}).get("year", [])
         )
     require(content_rows, "content hotspot rows missing")
+    validate_recent_heatmap(content_index, "content", periods, content_rows)
     require({row[1] for row in content_group_rows} == content_group_ids, "content group rows missing")
     require({row[1] for row in content_group_term_rows} == content_group_ids, "content group term rows missing")
     require({row[1] for row in content_rows} == set(content_index["terms"]), "content hotspot term index mismatch")
@@ -783,6 +848,7 @@ def validate():
         detail = content_detail_shards[bucket]["details"].get(term)
         require(detail is not None and detail["term"] == term, f"content term detail missing: {term}")
         validate_no_legacy_representative_comments(detail, f"content:{term}")
+        validate_relations(detail, entry["total"], published_months)
         content_details[term] = detail
         rows = detail["rows"]
         require(entry["total"] == detail["total"], f"content index total mismatch: {term}")
@@ -868,7 +934,6 @@ def validate():
             content_period_comment_shards[period_comment_bucket],
             term,
             detail_period_counts,
-            metadata["default_end_period"],
             metadata["end_period"],
         )
         detail_periods = set(detail_period_counts)
@@ -958,7 +1023,7 @@ def validate():
     )
     concentration_rows = community.get("concentration_rows", [])
     for grain, period, *_ in (*community["rank_rows"], *concentration_rows):
-        require((grain == "month" and period in published_months) or (grain == "year" and period in complete_years),
+        require((grain == "month" and period in published_months) or (grain == "year" and period in published_years),
                 f"member data outside published range: {grain} {period}")
     require(concentration_rows, "missing member concentration rows")
     require(all(len(row) == 10 for row in concentration_rows), "invalid member concentration row")
@@ -1093,10 +1158,12 @@ def validate():
     require(all(item.get("stats") and item.get("links") for item in observations["observations"]), "observation evidence missing")
     presentation = observations.get("presentation", {})
     presentation_scope = presentation.get("scope", {})
+    completed_scale = distribution.get("completed", distribution)["metadata"]
+    require(completed_scale["end_period"] == metadata["default_end_period"], "presentation scale cutoff mismatch")
     require(
         presentation_scope.get("start_period") == metadata["start_period"]
         and presentation_scope.get("end_period") == metadata["default_end_period"]
-        and presentation_scope.get("participants") == metadata["participant_count"]
+        and presentation_scope.get("participants") == completed_scale["counts"]["participants"]
         and presentation_scope.get("topics") == sum(
             row["topic_count"]
             for row in periods
@@ -1119,8 +1186,7 @@ def validate():
     slide_ids = [slide["id"] for slide in slides]
     require(len(slides) == 21 + ("ai-pairs" in slide_ids) and len(set(slide_ids)) == len(slides),
             "unexpected presentation page count or duplicate IDs")
-    if metadata["end_period"] == metadata["default_end_period"]:
-        require("ai-pairs" in slide_ids, "missing title co-occurrence comparison")
+    require("ai-pairs" in slide_ids, "missing title co-occurrence comparison")
     if "ai-pairs" in slide_ids:
         pairs = slides[slide_ids.index("ai-pairs")]["panels"]
         require(len(pairs) == 2, "title co-occurrence comparison requires two panels")
@@ -1128,8 +1194,9 @@ def validate():
             bucket = content_index["terms"][word]["bucket"]
             detail = load(f"dynamic-content-term-details-{bucket}.json")["details"][word]
             chart = presentation_charts[panel["chart"]]
+            months = {row["period"] for row in periods if row["period"] <= metadata["default_end_period"]}
             require(list(zip(chart["categories"], chart["series"][0]["values"])) ==
-                    [(name, hits) for name, hits in detail["related_terms"][:5]],
+                    ranked_relations(load(detail["relations"]), months, 1)[:5],
                     f"stale co-occurrence ranking for {word}")
     require({"finance", "gold"} <= set(slide_ids), "presentation investment chapter is incomplete")
     require(slides[0]["type"] == "cover" and slides[-1]["type"] == "explore", "presentation opening or exploration page missing")
@@ -1228,6 +1295,9 @@ def validate():
     require(score_keys == sorted(score_keys, reverse=True), "composite post ranking is out of order")
     require(all(post.get("create_at") for posts in engagement["top_posts"].values() for post in posts), "ranked post timestamp missing")
     require(all(comment.get("create_at") for comment in engagement["top_comments"]), "ranked comment timestamp missing")
+    for ranking in [*engagement["top_posts"].values(), engagement["top_comments"]]:
+        require(all(month_for(item["create_at"]) in published_months for item in ranking),
+                "interaction ranking outside the published months")
     require(all(has_comment_content(comment) for comment in engagement["top_comments"]), "ranked comment content missing")
     require(len(engagement["top_comments"]) == 500, "hot comment ranking does not contain Top 500")
     comment_keys = [(c["thank_count"], c["id"]) for c in engagement["top_comments"]]
@@ -1303,7 +1373,7 @@ def validate():
         annual_index.get("post_metric_minimums") == monthly_index["post_metric_minimums"],
         "annual post metric minimums differ from monthly",
     )
-    require(metadata["default_end_period"][:4] in annual_index["years"], "current annual profile missing")
+    require(set(annual_index["years"]) == published_years, "annual ranking year mismatch")
     for year, name in annual_index["years"].items():
         require(name == f"dynamic-annual-ranking-{year}.json", f"invalid annual shard name: {year}")
         shard = load(name)
@@ -1319,19 +1389,17 @@ def validate():
         require(not any(post["node"].casefold() == "promotions" for post in payload["posts"]), f"promotion post leaked into annual {year}")
         require(
             all(
-                datetime.fromtimestamp(post["create_at"], LOCAL_TIMEZONE).strftime("%Y-%m")
-                <= metadata["default_end_period"]
+                month_for(post["create_at"]) in published_months and month_for(post["create_at"])[:4] == year
                 for post in payload["posts"]
             ),
-            f"incomplete-period post leaked into annual {year}",
+            f"post outside annual coverage: {year}",
         )
         require(
             all(
-                datetime.fromtimestamp(comment["create_at"], LOCAL_TIMEZONE).strftime("%Y-%m")
-                <= metadata["default_end_period"]
+                month_for(comment["create_at"]) in published_months and month_for(comment["create_at"])[:4] == year
                 for comment in payload["comments"]
             ),
-            f"incomplete-period comment leaked into annual {year}",
+            f"comment outside annual coverage: {year}",
         )
         annual_posts_by_id = {post["id"]: post for post in payload["posts"]}
         for metric in annual_index["post_metrics"]:
@@ -1409,6 +1477,7 @@ def validate():
         detail = shard_cache[bucket]["details"].get(tag)
         require(detail is not None and detail["tag"] == tag, f"tag detail missing: {tag}")
         validate_no_legacy_representative_comments(detail, f"topic:{tag}")
+        validate_relations(detail, entry["total"], published_months)
         require(
             all(len(row) == 5 and row[1] == tag and PERIOD_RE.match(row[0]) for row in detail["rows"]),
             f"invalid tag detail trend: {tag}",
@@ -1465,7 +1534,6 @@ def validate():
             period_comment_shard_cache[period_comment_bucket],
             tag,
             tag_period_counts,
-            metadata["default_end_period"],
             metadata["end_period"],
         )
         for period, monthly_posts in period_posts.items():
@@ -1630,7 +1698,6 @@ def validate():
             node_period_comment_shards[period_comment_bucket],
             node,
             monthly_counts,
-            metadata["default_end_period"],
             metadata["end_period"],
         )
         for period, posts in period_posts.items():
@@ -1638,7 +1705,7 @@ def validate():
             is_year = bool(re.match(r"^\d{4}$", period))
             require(is_month or is_year, f"invalid node representative period: {node} {period}")
             require(
-                period <= (metadata["end_period"] if is_month else metadata["default_end_period"][:4]),
+                period in (published_months if is_month else published_years),
                 f"future node representative period: {node} {period}",
             )
             if is_month:

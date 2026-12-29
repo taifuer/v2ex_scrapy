@@ -11,6 +11,8 @@ import LoadingState from "./components/LoadingState.vue"
 import MonthlyDataView from "./components/MonthlyDataView.vue"
 import PeriodSelect from "./components/PeriodSelect.vue"
 import RankedColumns from "./components/RankedColumns.vue"
+import ChangeSources from "./components/ChangeSources.vue"
+import { useRangeRelations } from "./services/useRangeRelations"
 import RepresentativeComments from "./components/RepresentativeComments.vue"
 import ReleaseNotice from "./components/ReleaseNotice.vue"
 import SearchSelect from "./components/SearchSelect.vue"
@@ -28,7 +30,7 @@ import { memberYearData, type MemberWindows } from "./utils/memberWindows"
 import { createChartRegistry } from "./utils/chartRegistry"
 import { chartTooltip, escapeHtml } from "./utils/chartTooltip"
 import { commentsForPeriod, commentsForRange } from "./utils/representativeComments"
-import { clearLegendHoverAfterSelection, heatmapLabelLayout, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "./utils/chartLayout"
+import { clearLegendHoverAfterSelection, eventMarkers, heatmapLabelLayout, rankHeatmapGrid, responsiveChartSides, wrappedLegendLayout } from "./utils/chartLayout"
 import { scrollToSection } from "./utils/scroll"
 import { stageHotspotsForRange } from "./utils/stageHotspots"
 import { formatCommentContent, formatDateTime, formatKnownNumber, formatNumber, formatPostShare } from "./utils/format"
@@ -142,8 +144,7 @@ const activeSubtab = computed(() => ({
   overview: overviewView.value, content: contentView.value, community: communityView.value,
   observations: observationView.value, engagement: "", about: "",
 })[activeTab.value])
-const fromPeriod = ref("")
-const toPeriod = ref("")
+const chosenRange = ref<{ start: string; end: string } | null>(null)
 const grain = ref<Grain>("month")
 const topLimit = ref(20)
 const trendLimit = ref(10)
@@ -185,10 +186,6 @@ const commentRankingPage = ref(1)
 const filterExpanded = ref(false)
 const rankingPageSize = 10
 const footerYear = new Date().getFullYear()
-const previewIncompletePeriodsEnabled = import.meta.env.DEV && (
-  import.meta.env.VITE_PREVIEW_INCOMPLETE_PERIODS === "true"
-  || new URLSearchParams(window.location.search).get("previewIncomplete") === "1"
-)
 const quickRanges = [
   { id: "ytd", label: "今年来" },
   { id: "1y", label: "近1年", months: 12 },
@@ -250,6 +247,7 @@ const memberCommentBuckets = new Map<string, any>()
 const loadedMonthlyRankingPeriods = new Set<string>()
 const loadedAnnualRankingYears = new Set<string>()
 const loadedTopicRowYears = new Set<string>()
+const firstTopicRanks = shallowRef<{ rows: any[][]; active: number }>()
 const loadedTopicGroupYears = new Set<string>()
 const topicGroupsRequested = ref(false)
 const topicGroupsLoading = ref(false)
@@ -288,6 +286,7 @@ const loadError = ref("")
 function formatCompactNumber(value: number | undefined) {
   const number = Number(value || 0)
   if (number < 10_000) return formatNumber(number)
+  if (number >= 100_000_000) return `${Number((number / 100_000_000).toFixed(2))}亿`
   return `${(number / 10_000).toFixed(1).replace(/\.0$/, "")}万`
 }
 
@@ -337,7 +336,7 @@ type OverviewLaneDefinition = {
   unit: string
 }
 
-function chartEvents(periods: string[], width: number, show = true) {
+function chartEvents(periods: string[], width: number, show = true, rightInset = 28) {
   const labels = new Map<string, string>()
   if (show) {
     for (const event of communityEvents.value) {
@@ -345,17 +344,7 @@ function chartEvents(periods: string[], width: number, show = true) {
       if (inRange(event.period) && periods.includes(period)) labels.set(period, event.short_label)
     }
   }
-  // Leave the axis titles unobstructed. The tooltip retains every event.
-  let right = 32
-  const data = periods.flatMap((period, i) => {
-    const name = labels.get(period)
-    if (!name) return []
-    const x = periods.length === 1 ? width / 2 : width * i / (periods.length - 1)
-    const halfWidth = name.length * 5 + 4
-    const visible = x - halfWidth >= right && x + halfWidth <= width - 28
-    if (visible) right = x + halfWidth + 4
-    return [{ name, xAxis: period, label: { show: visible } }]
-  })
+  const data = eventMarkers(periods, labels, width, rightInset)
   return {
     title: (period: string) => labels.has(period) ? period + " · " + labels.get(period) : period,
     lines: (withLabels = true) => !data.length ? undefined : {
@@ -460,7 +449,8 @@ function renderOverviewMetricGroup(
   const element = chart.getDom()
   chart.resize()
 
-  const events = chartEvents(periods, element.clientWidth - 58 - 16, showEvents)
+  const sides = { left: 58, right: 28 }
+  const events = chartEvents(periods, element.clientWidth - sides.left - sides.right, showEvents, 4 - sides.right)
   const chartHeight = Math.max(360, element.clientHeight)
   const top = 26
   const bottom = 44
@@ -470,8 +460,7 @@ function renderOverviewMetricGroup(
   const grids = definitions.map((_, index) => ({
     top: top + index * (laneHeight + gap),
     height: laneHeight,
-    left: 58,
-    right: 16,
+    ...sides,
     containLabel: false,
   }))
 
@@ -580,38 +569,39 @@ const topicPeriodTotals = computed<Record<string, number>>(() => Object.fromEntr
   overview.value.periods.map((item: PeriodMetric) => [item.period, item.topic_count]),
 ))
 const incompletePeriods = computed<string[]>(() => overview.value.metadata.incomplete_periods || [])
-const incompletePeriodLabels = computed<Record<string, string>>(() => {
-  const dataDate = String(overview.value.metadata.topic_data_through || "").slice(0, 10)
-  const dataPeriod = dataDate.slice(0, 7)
-  return Object.fromEntries(incompletePeriods.value.map((period) => [
-    period,
-    period === dataPeriod && dataDate ? `进行中，截至 ${dataDate.slice(5)}` : "进行中",
-  ]))
-})
-const incompletePeriodOptionLabels = computed<Record<string, string>>(() => Object.fromEntries(
-  incompletePeriods.value.map((period) => [period, "进行中"]),
-))
 const completeMonthlyPeriodOptions = computed<string[]>(() => periodOptions.value.filter((period) => (
   period <= overview.value.metadata.default_end_period && !incompletePeriods.value.includes(period)
 )))
-const monthlyPeriodOptions = computed<string[]>(() => (
-  previewIncompletePeriodsEnabled ? periodOptions.value : completeMonthlyPeriodOptions.value
-))
+const latestMonth = computed(() => periodOptions.value[periodOptions.value.length - 1] || "")
+// Defaults follow the view. A deliberate selection or shared link follows the user.
+const filterRange = computed(() => {
+  if (chosenRange.value) return chosenRange.value
+  const preset = activeTab.value === "overview" ? "all" : "5y"
+  return quickRangeBounds(quickRanges.find(item => item.id === preset)!) || { start: "", end: "" }
+})
+const fromPeriod = computed({
+  get: () => filterRange.value.start,
+  set: start => { chosenRange.value = { ...filterRange.value, start } },
+})
+const toPeriod = computed({
+  get: () => filterRange.value.end,
+  set: end => { chosenRange.value = { ...filterRange.value, end } },
+})
 const annualPeriodOptions = computed<string[]>(() => [...new Set(
-  completeMonthlyPeriodOptions.value.map((period) => period.slice(0, 4)),
+  periodOptions.value.map((period) => period.slice(0, 4)),
 )].sort())
 const defaultAnnualPeriod = computed(() => {
-  const currentYear = overview.value.metadata.default_end_period?.slice(0, 4) || ""
+  const currentYear = latestMonth.value.slice(0, 4)
   const currentYearMonths = completeMonthlyPeriodOptions.value.filter((period) => period.startsWith(`${currentYear}-`)).length
   if (currentYear && currentYearMonths >= 2) return currentYear
   return [...annualPeriodOptions.value].reverse().find((year) => (
     completeMonthlyPeriodOptions.value.filter((period) => period.startsWith(`${year}-`)).length === 12
   )) || annualPeriodOptions.value[annualPeriodOptions.value.length - 1] || ""
 })
-const fromPeriodOptions = computed<string[]>(() => monthlyPeriodOptions.value.filter((period) => (
+const fromPeriodOptions = computed<string[]>(() => periodOptions.value.filter((period) => (
   !toPeriod.value || period <= toPeriod.value
 )))
-const toPeriodOptions = computed<string[]>(() => monthlyPeriodOptions.value.filter((period) => (
+const toPeriodOptions = computed<string[]>(() => periodOptions.value.filter((period) => (
   !fromPeriod.value || period >= fromPeriod.value
 )))
 const selectedRawPeriods = computed<PeriodMetric[]>(() =>
@@ -619,10 +609,6 @@ const selectedRawPeriods = computed<PeriodMetric[]>(() =>
 )
 const selectedMetrics = computed(() => aggregateMetrics(selectedRawPeriods.value))
 const selectedRangeIncludesIncomplete = computed(() => incompletePeriods.value.some((period) => inRange(period)))
-const incompleteRangeNote = computed(() => {
-  const label = incompletePeriodLabels.value[toPeriod.value] || "尚未形成完整月份"
-  return label.startsWith("进行中，") ? label.slice(4) : label
-})
 const comparisonEndPeriod = computed(() => (
   toPeriod.value < overview.value.metadata.default_end_period
     ? toPeriod.value
@@ -630,11 +616,9 @@ const comparisonEndPeriod = computed(() => (
 ))
 
 function quickRangeBounds(preset: (typeof quickRanges)[number]) {
-  const periods = monthlyPeriodOptions.value
+  const periods = periodOptions.value
   if (!periods.length) return null
-  const end = overview.value.metadata.default_end_period || periods[periods.length - 1]
-  const foundEndIndex = periods.indexOf(end)
-  const endIndex = foundEndIndex >= 0 ? foundEndIndex : periods.length - 1
+  const end = latestMonth.value
   let startIndex = 0
   if (preset.id === "all") {
     startIndex = 0
@@ -642,16 +626,15 @@ function quickRangeBounds(preset: (typeof quickRanges)[number]) {
     const januaryIndex = periods.indexOf(`${end.slice(0, 4)}-01`)
     startIndex = januaryIndex >= 0 ? januaryIndex : 0
   } else if ("months" in preset) {
-    startIndex = Math.max(0, endIndex - preset.months + 1)
+    startIndex = Math.max(0, periods.length - preset.months)
   }
-  return { start: periods[startIndex], end: periods[endIndex] }
+  return { start: periods[startIndex], end }
 }
 
 function applyQuickRange(preset: (typeof quickRanges)[number]) {
   const range = quickRangeBounds(preset)
   if (!range) return
-  fromPeriod.value = range.start
-  toPeriod.value = range.end
+  chosenRange.value = range
   if (window.matchMedia("(max-width: 680px)").matches) filterExpanded.value = false
 }
 
@@ -663,8 +646,7 @@ function isQuickRangeActive(preset: (typeof quickRanges)[number]) {
 
 function applyUrlState() {
   const params = new URLSearchParams(window.location.search)
-  const defaultRange = quickRanges.find((preset) => preset.id === "5y")
-  if (defaultRange) applyQuickRange(defaultRange)
+  filterExpanded.value = false
   const sections = routeSections(params)
   activeTab.value = sections.tab
   aboutView.value = activeTab.value === "about" && params.get("about") === "catalog" ? "catalog" : "about"
@@ -717,9 +699,9 @@ function applyUrlState() {
   selectedMember.value = safeMemberParam(params.get("member"))
   communityView.value = params.get("community") === "member-detail" || selectedMember.value ? "member-detail" : "trends"
   const requestedPeriod = params.get("period") || ""
-  selectedPeriod.value = overviewView.value === "month" && monthlyPeriodOptions.value.includes(requestedPeriod)
+  selectedPeriod.value = overviewView.value === "month" && periodOptions.value.includes(requestedPeriod)
     ? requestedPeriod
-    : overview.value.metadata.default_end_period || ""
+    : latestMonth.value
   selectedYear.value = overviewView.value === "year" && annualPeriodOptions.value.includes(requestedPeriod)
     ? requestedPeriod
     : defaultAnnualPeriod.value
@@ -729,10 +711,9 @@ function applyUrlState() {
 
   const requestedFrom = params.get("from") || ""
   const requestedTo = params.get("to") || ""
-  if (monthlyPeriodOptions.value.includes(requestedFrom) && monthlyPeriodOptions.value.includes(requestedTo) && requestedFrom <= requestedTo) {
-    fromPeriod.value = requestedFrom
-    toPeriod.value = requestedTo
-  }
+  chosenRange.value = periodOptions.value.includes(requestedFrom) && periodOptions.value.includes(requestedTo) && requestedFrom <= requestedTo
+    ? { start: requestedFrom, end: requestedTo }
+    : null
   const requestedTopicPeriod = params.get("topicPeriod") || ""
   const validTopicPeriod = grain.value === "month"
     ? /^\d{4}-\d{2}$/.test(requestedTopicPeriod)
@@ -771,8 +752,6 @@ function applyUrlState() {
 function dashboardUrl() {
   const url = new URL(window.location.href)
   for (const key of dashboardQueryKeys) url.searchParams.delete(key)
-  const defaultRange = quickRanges.find((preset) => preset.id === "5y")
-  const bounds = defaultRange ? quickRangeBounds(defaultRange) : null
   if (activeTab.value !== "overview") url.searchParams.set("tab", activeTab.value)
   if (activeTab.value === "observations" && observationView.value === "presentation") {
     url.searchParams.set("observation", "presentation")
@@ -790,7 +769,7 @@ function dashboardUrl() {
     if (overviewView.value === "year") url.searchParams.set("period", selectedYear.value)
   }
   if (activeTab.value === "content" && contentView.value !== "topics") url.searchParams.set("view", contentView.value)
-  if (!bounds || fromPeriod.value !== bounds.start || toPeriod.value !== bounds.end) {
+  if (chosenRange.value) {
     url.searchParams.set("from", fromPeriod.value)
     url.searchParams.set("to", toPeriod.value)
   }
@@ -904,12 +883,12 @@ function summarize(rows: PeriodMetric[]) {
 
 const currentSummary = computed(() => summarize(selectedRawPeriods.value))
 const previousSummary = computed(() => summarize(previousRawPeriods.value))
-const defaultScopeSummary = computed(() => summarize(
-  overview.value.periods.filter((item: PeriodMetric) => item.period <= overview.value.metadata.default_end_period),
-))
+const defaultScopeSummary = computed(() => summarize(overview.value.periods))
 const aboutSummary = computed(() => ({
   startPeriod: overview.value.metadata.start_period || "",
-  endPeriod: overview.value.metadata.default_end_period || "",
+  endPeriod: latestMonth.value,
+  topicsThrough: overview.value.metadata.topic_data_through?.slice(0, 10),
+  commentsThrough: overview.value.metadata.comment_data_through?.slice(0, 10),
   participants: overview.value.metadata.participant_count ?? defaultScopeSummary.value.members,
   topics: defaultScopeSummary.value.topics,
   comments: defaultScopeSummary.value.comments,
@@ -927,7 +906,6 @@ const catalogCounts = computed(() => ({
 }))
 const filterSummary = computed(() => (
   `${fromPeriod.value} 至 ${toPeriod.value} · 按${grain.value === "month" ? "月" : "年"}`
-  + (selectedRangeIncludesIncomplete.value ? " · 进行中" : "")
 ))
 
 function selectTab(id: string) {
@@ -1022,7 +1000,6 @@ const monthlyData = computed(() => {
   return {
     period: selectedPeriod.value,
     incomplete,
-    periodNote: incomplete ? incompletePeriodLabels.value[selectedPeriod.value] : "",
     metrics,
     tags: summary.tags || [],
     content: summary.content || [],
@@ -1037,10 +1014,11 @@ const monthlyData = computed(() => {
 const annualData = computed(() => {
   if (!selectedYear.value) return null
   const currentRows = overview.value.periods.filter((row: PeriodMetric) => (
-    row.period.startsWith(`${selectedYear.value}-`) && completeMonthlyPeriodOptions.value.includes(row.period)
+    row.period.startsWith(`${selectedYear.value}-`)
   )) as PeriodMetric[]
   if (!currentRows.length) return null
   const monthCount = currentRows.length
+  const incomplete = currentRows.some(row => incompletePeriods.value.includes(row.period))
   const endMonth = Number(currentRows[monthCount - 1].period.slice(5))
   const months = new Set(currentRows.map(row => row.period.slice(5)))
   const previousYear = String(Number(selectedYear.value) - 1)
@@ -1052,7 +1030,7 @@ const annualData = computed(() => {
   const annualMetric = (value: number, previousValue: number) => ({
     value,
     monthDelta: null,
-    yearDelta: previousRows.length === monthCount ? periodDelta(value, previousValue) : null,
+    yearDelta: !incomplete && previousRows.length === monthCount ? periodDelta(value, previousValue) : null,
   })
   const ranking = annualRankings.value[selectedYear.value] || { posts: [], post_rankings: {}, comments: [] }
   const summary = ranking.summary || { tags: [], content: [], nodes: [], activity: {} }
@@ -1072,6 +1050,7 @@ const annualData = computed(() => {
   const posts = (ranking.posts || []).map((post: RepresentativePost) => ({ ...post, nodeLabel: nodeLabel(post.node) }))
   return {
     period: selectedYear.value,
+    incomplete,
     periodNote: monthCount < 12 ? `截至 ${endMonth} 月${endMonth === monthCount ? "" : `，收录 ${monthCount} 个月`}` : "",
     metrics,
     tags: summary.tags || [],
@@ -1128,7 +1107,7 @@ async function ensureAnnualData() {
 }
 
 async function selectMonthlyPeriod(period: string) {
-  if (!monthlyPeriodOptions.value.includes(period)) return
+  if (!periodOptions.value.includes(period)) return
   selectedPeriod.value = period
   await ensureMonthlyData()
 }
@@ -1168,7 +1147,7 @@ const postSummary = computed(() => {
   ).size
   return {
     monthlyTopics: periods ? currentSummary.value.topics / periods : 0,
-    activeTags,
+    activeTags: firstTopicRanks.value?.active ?? activeTags,
   }
 })
 
@@ -1387,7 +1366,7 @@ function selectTopNames(values: Map<string, Map<string, { count: number }>>, lim
   return [...totals].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name]) => name)
 }
 
-const tagValues = computed(() => aggregateSeriesRows(topics.value.rows, 1, 2, 3))
+const tagValues = computed(() => aggregateSeriesRows(firstTopicRanks.value?.rows ?? topics.value.rows, 1, 2, 3))
 const topicBuckets = computed(() => [...tagValues.value.keys()].sort())
 const trendTags = computed(() => {
   const tags = selectTopNames(tagValues.value, trendLimit.value)
@@ -1452,7 +1431,13 @@ function tagStats(tag: string, sourceRows: any[] = topics.value.rows) {
   }
 }
 
-const hotTopics = computed(() => selectTopNames(tagValues.value, 20).map((tag) => tagStats(tag)))
+const hotTopics = computed(() => {
+  const totals = new Map<string, number>()
+  for (const names of tagValues.value.values()) {
+    for (const [tag, item] of names) totals.set(tag, (totals.get(tag) || 0) + item.count)
+  }
+  return [...totals].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([tag, count]) => ({ tag, count }))
+})
 const topicDetailTagOptions = computed(() => {
   const counts = new Map<string, number>()
   for (const row of topics.value.rows) {
@@ -1470,11 +1455,15 @@ const topicSearchOptions = computed<SearchOption[]>(() => topicDetailTagOptions.
   label: tag,
   meta: `${formatNumber(count)} 个帖子`,
 })))
-const topicComparisonRelatedCounts = computed(() => new Map<string, number>(
-  (selectedTagDetail.value?.related || []).map((item: any[]) => [String(item[0]), Number(item[1] || 0)]),
-))
+const { summary: tagRelations, change: tagChange, failed: tagRelationFailed, retry: retryTagRelations } = useRangeRelations(
+  () => activeTab.value === "content" && contentView.value === "topic-detail" ? selectedTagDetail.value?.relations : undefined,
+  () => ({ start: fromPeriod.value, end: toPeriod.value, complete: comparisonEndPeriod.value, yearly: grain.value === "year" }),
+  ensureChartRuntime,
+)
+const tagPeers = computed(() => tagRelations.value?.topics ?? selectedTagDetail.value?.related ?? [])
+const topicComparisonRelatedCounts = computed(() => new Map<string, number>(tagPeers.value))
 const topicComparisonSuggestedValues = computed(() =>
-  (selectedTagDetail.value?.related || []).slice(0, 20).map((item: any[]) => String(item[0])),
+  tagPeers.value.slice(0, 20).map((item: any[]) => String(item[0])),
 )
 const topicComparisonOptions = computed<SearchOption[]>(() => Object.entries(tagDetailIndex.value.tags || {})
   .map(([tag, rawEntry]) => ({
@@ -1609,27 +1598,32 @@ const topicDetailRankingColumns = computed(() => selectedTagDetail.value ? [
     key: topicRelationMode.value === "topics" ? "related-topics" : "related-content",
     title: topicRelationMode.value === "topics" ? "关联话题" : "关联标题关键词",
     items: (topicRelationMode.value === "topics"
-      ? selectedTagDetail.value.related || []
-      : selectedTagDetail.value.related_content || []).slice(0, 20).map((item: any[]) => ({
+      ? tagPeers.value
+      : tagRelations.value?.terms ?? selectedTagDetail.value.related_content ?? []).slice(0, 20).map((item: any[]) => ({
       key: item[0], label: item[0], value: `${formatNumber(item[1])} 帖子`,
       action: topicRelationMode.value === "topics" ? `topic:${item[0]}` : `content:${item[0]}`,
     })),
   },
   {
-    key: "nodes", title: "主要节点", items: selectedTagDetail.value.nodes.slice(0, 20).map((item: any[]) => ({
+    key: "nodes", title: "主要节点", items: (tagRelations.value?.nodes ?? selectedTagDetail.value.nodes).slice(0, 20).map((item: any[]) => ({
       key: item[0], label: nodeLabel(item[0]), value: `${formatNumber(item[1])} 帖子`,
       action: hasNodeDetail(item[0]) ? `node:${item[0]}` : undefined,
       clickable: hasNodeDetail(item[0]),
     })),
   },
   {
-    key: "authors", title: "活跃用户", items: selectedTagDetail.value.authors.slice(0, 20).map((item: any[]) => ({
+    key: "authors", title: "活跃用户", items: (tagRelations.value?.authors ?? selectedTagDetail.value.authors).slice(0, 20).map((item: any[]) => ({
       key: item[0], label: item[0], value: `${formatNumber(item[1])} 帖子`,
       action: `member:${item[0]}`,
     })),
   },
 ] : [])
 
+function openTagChange(period: string) {
+  if (selectedTopicDetailPeriod.value === period) return scrollToSection("topic-representative-posts")
+  scrollToTopicPostsAfterPeriodChange = true
+  selectedTopicDetailPeriod.value = period
+}
 const topicDetailPeriodOptions = computed(() => {
   if (!selectedTagDetail.value) return [""]
   const periods = new Set<string>()
@@ -1834,6 +1828,11 @@ async function ensureNodesData() {
 }
 
 const activityState = ref<"loading" | "ready" | "error">("loading")
+const allActivityHours = computed(() => (
+  fromPeriod.value === periodOptions.value[0] && toPeriod.value === latestMonth.value
+    ? overview.value.activityIndex?.all_hours
+    : undefined
+))
 let activityRequest = 0
 async function loadOverviewActivity() {
   const request = ++activityRequest
@@ -1867,6 +1866,7 @@ async function ensureOverviewActivityData() {
     }
     await overviewActivityIndexRequest
   }
+  if (allActivityHours.value) return
   const years = [...new Set(
     selectedRawPeriods.value.map((item: PeriodMetric) => item.period.slice(0, 4)),
   )].sort()
@@ -2038,7 +2038,7 @@ async function loadNodePeriodPosts() {
           commentResult.value,
           selectedNode.value,
           overview.value.metadata.start_period,
-          overview.value.metadata.default_end_period,
+          latestMonth.value,
           100,
         )
       nodePeriodComments.value = periodComments.comments
@@ -2286,9 +2286,11 @@ function renderHeatmap() {
   const chartElement = chart.getDom()
   chartElement.dataset.metric = overviewActivityMetric.value
   chartElement.setAttribute("role", "img")
+  const metadata = overview.value.metadata
+  const through = overviewActivityMetric.value === "comments" ? metadata.comment_data_through : metadata.topic_data_through
   const { data, label, maxValue, tooltip } = activityGrid(
     overview.value.activity || [], selectedRawPeriods.value.map(row => row.period),
-    overviewActivityMetric.value, selectedRangeIncludesIncomplete.value ? overview.value.metadata.topic_data_through : undefined,
+    overviewActivityMetric.value, selectedRangeIncludesIncomplete.value ? through : undefined, allActivityHours.value,
   )
   chartElement.setAttribute("aria-label", `${label}活跃时段热力图`)
   const hours = Array.from({ length: 24 }, (_, hour) => `${hour}:00`)
@@ -3300,7 +3302,9 @@ async function renderActiveTab() {
   }
   if (activeTab.value === "content" && contentView.value === "topics") {
     renderTopicEvolution()
-    renderTopicTrend()
+    if (firstTopicRanks.value) {
+      requestAnimationFrame(() => requestAnimationFrame(loadRemainingTopics))
+    } else renderTopicTrend()
   }
   if (activeTab.value === "content" && contentView.value === "topic-detail") renderSelectedTopicTrend()
   if (activeTab.value === "content" && contentView.value === "nodes") {
@@ -3372,9 +3376,33 @@ function normalizeKnownSelection(key: string) {
   }
 }
 
-async function ensureTopicRows() {
+async function loadRemainingTopics() {
+  if (!firstTopicRanks.value || activeTab.value !== "content" || contentView.value !== "topics") return
+  try {
+    await ensureTopicRows()
+    await nextTick()
+    if (activeTab.value === "content" && contentView.value === "topics") renderTopicTrend()
+  } catch (error) {
+    if (activeTab.value === "content" && contentView.value === "topics") {
+      loadError.value = error instanceof Error ? error.message : "话题数据加载失败"
+    }
+  }
+}
+
+async function ensureTopicRows(initial = false) {
+  const recent = topics.value.recent_heatmap
+  if (initial && !loadedTopicRowYears.size && recent && grain.value === "month"
+    && fromPeriod.value === recent.start && toPeriod.value === recent.end) {
+    const ranks = await getJson(recent.file).catch(() => null)
+    if (ranks && grain.value === "month" && fromPeriod.value === recent.start && toPeriod.value === recent.end) {
+      const compare = new Intl.Collator("zh-CN").compare
+      firstTopicRanks.value = { active: ranks.active, rows: [...ranks.rows].sort((a, b) =>
+        a[0].localeCompare(b[0]) || compare(a[1], b[1])) }
+      return
+    }
+  }
   const shards = topics.value.evolution_shards || topics.value.row_shards || {}
-  const momentumStart = shiftMonth(toPeriod.value, -23)
+  const momentumStart = shiftMonth(comparisonEndPeriod.value, -23)
   const loadFrom = fromPeriod.value < momentumStart ? fromPeriod.value : momentumStart
   const startYear = Number(loadFrom.slice(0, 4))
   const endYear = Number(toPeriod.value.slice(0, 4))
@@ -3382,6 +3410,7 @@ async function ensureTopicRows() {
   const years = Array.from({ length: endYear - startYear + 1 }, (_, index) => String(startYear + index))
   const missing = years.filter((year) => shards[year] && !loadedTopicRowYears.has(year))
   if (!missing.length) {
+    firstTopicRanks.value = undefined
     if (topicGroupsRequested.value) void ensureTopicGroups()
     return
   }
@@ -3396,16 +3425,17 @@ async function ensureTopicRows() {
       ...topics.value.rows,
       ...fresh.flatMap(({ year, payload }) => {
         if (!payload.by_tag) return payload.rows || []
-        const rows = []
-        for (const [tag, series] of Object.entries<number[]>(payload.by_tag)) {
+        const months: any[][][] = Array.from({ length: 12 }, () => [])
+        const seriesByTag = Object.entries<number[]>(payload.by_tag).sort((a, b) => compareTags(a[0], b[0]))
+        for (const [tag, series] of seriesByTag) {
           for (let i = 0; i < series.length; i += 3) {
             const period = year + "-" + String(series[i]).padStart(2, "0")
-            rows.push([period, tag, series[i + 1], series[i + 2]])
+            months[series[i] - 1].push([period, tag, series[i + 1], series[i + 2]])
           }
         }
-        return rows
+        return months.flat()
       }),
-    ].sort((a: any[], b: any[]) => a[0].localeCompare(b[0]) || compareTags(a[1], b[1])),
+    ].sort((a: any[], b: any[]) => a[0].localeCompare(b[0])),
     stage_hotspots: {
       ...topics.value.stage_hotspots,
       month: [
@@ -3419,6 +3449,7 @@ async function ensureTopicRows() {
     },
   }
   fresh.forEach(({ year }) => loadedTopicRowYears.add(year))
+  firstTopicRanks.value = undefined
   if (topicGroupsRequested.value) void ensureTopicGroups()
 }
 
@@ -3426,7 +3457,7 @@ async function ensureTopicGroups() {
   const requestId = ++topicGroupsRequestId
   topicGroupsRequested.value = true
   const shards = topics.value.group_shards || topics.value.row_shards || {}
-  const loadFrom = [fromPeriod.value, shiftMonth(toPeriod.value, -23)].sort()[0]
+  const loadFrom = [fromPeriod.value, shiftMonth(comparisonEndPeriod.value, -23)].sort()[0]
   const missing = Object.keys(shards).filter(year =>
     year >= loadFrom.slice(0, 4) && year <= toPeriod.value.slice(0, 4) && !loadedTopicGroupYears.has(year),
   )
@@ -3537,7 +3568,7 @@ async function loadActiveData() {
         topics.value = { ...topics.value, ...(await getJson("dynamic-topics.json")) }
         loadedData.add("topics-base")
       }
-      if (key === "topics") await ensureTopicRows()
+      if (key === "topics") await ensureTopicRows(true)
     } else if (key === "content-evolution" || key === "content-detail") {
       // The async view owns its year and term-detail requests.
     } else if (key === "nodes") {
@@ -3578,7 +3609,7 @@ async function loadActiveData() {
   }
 }
 
-watch([fromPeriod, toPeriod, grain], () => {
+watch([chosenRange, grain], () => {
   if (applyingUrlState || loading.value) return
   selectedTopicDetailPeriod.value = ""
   topicPeriodPosts.value = []
@@ -3591,7 +3622,7 @@ watch([fromPeriod, toPeriod, grain], () => {
   nodePeriodCommentSummary.value = {}
 }, { flush: "sync" })
 watch([
-  fromPeriod, toPeriod, grain, topLimit, trendLimit, nodeTrendLimit,
+  chosenRange, grain, topLimit, trendLimit, nodeTrendLimit,
   memberEvolutionMetric, memberConcentrationLimit,
 ], async () => {
   if (applyingUrlState || loading.value) return
@@ -3616,7 +3647,7 @@ watch([
     reportLoadError(error, context)
   }
 })
-watch([fromPeriod, toPeriod], () => {
+watch(chosenRange, () => {
   if (applyingUrlState) return
   topicDetailPostPage.value = 1
 })
@@ -3747,6 +3778,7 @@ watch([interactionRanking, contentHotspotLimit, contentTrendLimit, topicDetailPo
 
 function resizeDashboardCharts() {
   dashboardCharts.resize()
+  if (chartRuntime && activeTab.value === "overview" && overviewView.value === "trend") renderOverviewTrend()
 }
 
 onMounted(async () => {
@@ -3833,8 +3865,8 @@ onBeforeUnmount(() => {
         <strong>{{ filterSummary }}</strong>
         <ChevronDown class="mobile-filter-chevron" :class="{ expanded: filterExpanded }" :size="16" aria-hidden="true" />
       </button>
-      <PeriodSelect v-model="fromPeriod" label="开始月份" :periods="fromPeriodOptions" :incomplete-periods="incompletePeriods" :incomplete-labels="incompletePeriodOptionLabels" :latest-first="false" />
-      <PeriodSelect v-model="toPeriod" label="结束月份" :periods="toPeriodOptions" :incomplete-periods="incompletePeriods" :incomplete-labels="incompletePeriodOptionLabels" />
+      <PeriodSelect v-model="fromPeriod" label="开始月份" :periods="fromPeriodOptions" :latest-first="false" />
+      <PeriodSelect v-model="toPeriod" label="结束月份" :periods="toPeriodOptions" />
       <div class="control-group">
         <span>时间粒度</span>
         <div class="segmented">
@@ -3854,9 +3886,6 @@ onBeforeUnmount(() => {
           >{{ preset.label }}</button>
         </div>
       </div>
-      <p v-if="selectedRangeIncludesIncomplete" class="incomplete-period-note">
-        {{ toPeriod }} 为进行中月份（{{ incompleteRangeNote }}），当前展示累计值。
-      </p>
     </section>
 
     <main id="dashboard-main" tabindex="-1">
@@ -3873,10 +3902,8 @@ onBeforeUnmount(() => {
       v-else-if="activeTab === 'overview' && overviewView === 'month'"
       :profile="monthlyData"
       :loading="monthlyDataLoading"
-      :periods="monthlyPeriodOptions"
+      :periods="periodOptions"
       :selected-period="selectedPeriod"
-      :incomplete-periods="incompletePeriods"
-      :incomplete-labels="incompletePeriodOptionLabels"
       :can-select-node="hasNodeDetail"
       @select-period="selectMonthlyPeriod"
       @select-tag="selectPeriodTag"
@@ -3915,8 +3942,9 @@ onBeforeUnmount(() => {
       v-model:trend-limit="trendLimit"
       :summary="currentSummary"
       :post-summary="postSummary"
+      :comparison-end-period="comparisonEndPeriod"
       :evolution-chart-style="topicEvolutionChartStyle"
-      :ranking-columns="topicEvolutionRankingColumns"
+      :ranking-columns="firstTopicRanks ? [] : topicEvolutionRankingColumns"
       :groups="topics.groups"
       :group-rows="topics.group_rows"
       :group-cards="topicGroupCards"
@@ -3931,7 +3959,6 @@ onBeforeUnmount(() => {
       @select="selectRankedItem"
       @select-group-topic="openTopicGroupTopic"
       @select-stage-topic="openTopicDetail"
-      @ready="renderActiveTab"
       @trend-ready="renderTopicTrend"
       @groups-ready="ensureTopicGroups"
     />
@@ -3962,15 +3989,21 @@ onBeforeUnmount(() => {
             <div id="topic-detail-trend" class="chart compact-chart"></div>
             <TrendDataTable chart-id="topic-detail-trend" :metric="trendMetric" :periods="topicDetailPeriodOptions" :selected-period="selectedTopicDetailPeriod" @select="selectedTopicDetailPeriod = $event" />
           </section>
-          <p class="topic-detail-scope-note detail-history-note"><strong>全历史关联</strong>{{ formatNumber(selectedTagDetail.total) }} 个相关帖子。话题来自原始标签，关键词来自标题；各项按帖子数统计。</p>
-          <div class="content-relation-toolbar">
-            <span>关联数据</span>
-            <div class="segmented compact-segmented" aria-label="话题关联维度">
-              <button :class="{ active: topicRelationMode === 'topics' }" @click="topicRelationMode = 'topics'">关联话题</button>
-              <button :class="{ active: topicRelationMode === 'content' }" @click="topicRelationMode = 'content'">关联标题关键词</button>
+          <ChangeSources v-if="tagChange" :change="tagChange" :node-label="nodeLabel"
+            :can-select="topicDetailPeriodOptions.includes(tagChange.period)" @select="openTagChange" />
+          <LoadingState v-if="tagRelationFailed" inline label="区间关联数据加载失败。" @retry="retryTagRelations" />
+          <p v-else-if="selectedTagDetail.relations && !tagRelations" class="empty-state">正在加载关联数据</p>
+          <template v-else>
+            <p class="topic-detail-scope-note detail-history-note"><strong>{{ tagRelations ? "区间关联" : "全历史关联" }}</strong>{{ formatNumber(tagRelations?.total ?? selectedTagDetail.total) }} 个相关帖子。话题来自原始标签，关键词来自标题。{{ tagRelations ? "活跃用户至少发过 2 个相关帖子。" : "" }}</p>
+            <div class="content-relation-toolbar">
+              <span>关联数据</span>
+              <div class="segmented compact-segmented" aria-label="话题关联维度">
+                <button :class="{ active: topicRelationMode === 'topics' }" @click="topicRelationMode = 'topics'">关联话题</button>
+                <button :class="{ active: topicRelationMode === 'content' }" @click="topicRelationMode = 'content'">关联标题关键词</button>
+              </div>
             </div>
-          </div>
-          <RankedColumns :columns="topicDetailRankingColumns" scope="全历史" @select="selectRankedItem" />
+            <RankedColumns :columns="topicDetailRankingColumns" @select="selectRankedItem" />
+          </template>
           <section id="topic-representative-posts" class="topic-detail-posts representative-posts-anchor">
             <header class="content-section-header">
               <div><h3>{{ topicDetailPostsTitle }}</h3><p>{{ topicDetailPostsDescription }}推广节点除外。</p></div>
@@ -3981,8 +4014,6 @@ onBeforeUnmount(() => {
                 hide-label
                 :periods="topicDetailPeriodOptions"
                 :option-labels="topicDetailPeriodLabels"
-                :incomplete-periods="incompletePeriods"
-                :incomplete-labels="incompletePeriodOptionLabels"
               />
             </header>
             <div v-if="topicPeriodPostsLoading" class="loading compact-loading"><span class="loading-spinner"></span></div>
@@ -4044,8 +4075,6 @@ onBeforeUnmount(() => {
       :selected-period="selectedNodeDetailPeriod"
       :period-options="nodeDetailPeriodOptions"
       :period-labels="nodeDetailPeriodLabels"
-      :incomplete-periods="incompletePeriods"
-      :incomplete-labels="incompletePeriodOptionLabels"
       :period-posts="nodePeriodPosts"
       :period-posts-loading="nodePeriodPostsLoading"
       :period-posts-error="nodePeriodPostsError"
@@ -4069,8 +4098,6 @@ onBeforeUnmount(() => {
       :from-period="fromPeriod"
       :to-period="toPeriod"
       :analysis-end-period="overview.metadata.default_end_period"
-      :incomplete-periods="incompletePeriods"
-      :incomplete-labels="incompletePeriodOptionLabels"
       :grain="grain"
       :selected-term="selectedContentTerm"
       :compared-terms="comparedContentTerms"

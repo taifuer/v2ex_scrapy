@@ -10,6 +10,38 @@ export function heatmapLabelLayout({ rect }: { rect: { width: number } }) {
   return { width: Math.max(0, Math.floor(rect.width) - 10) }
 }
 
+function labelWidth(name: string) {
+  return Array.from(name).reduce(
+    (width, character) => width + (character.charCodeAt(0) <= 0xff ? 6.5 : 11),
+    0,
+  )
+}
+
+export function eventMarkers(periods: string[], labels: Map<string, string>, width: number, rightInset: number) {
+  // Pack neighbouring labels into the header strip without moving their date lines.
+  const gap = 8
+  let left = 32
+  const markers = periods.flatMap((period, i) => {
+    const name = labels.get(period)
+    if (!name) return []
+    const x = periods.length === 1 ? width / 2 : width * i / (periods.length - 1)
+    const half = labelWidth(name) / 2 + 2
+    const center = Math.max(x, left + half)
+    left = center + half + gap
+    return [{ name, period, x, half, center }]
+  })
+  let right = width - rightInset
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const marker = markers[i]
+    marker.center = Math.min(marker.center, right - marker.half)
+    right = marker.center - marker.half - gap
+  }
+  return markers.map(({ name, period, x, half, center }) => ({
+    name, xAxis: period,
+    label: { show: center - half >= 32, offset: [Math.round(center - x), 0] },
+  }))
+}
+
 export function clearLegendHoverAfterSelection(chart: DashboardChart) {
   chart.off("legendselectchanged")
   chart.on("legendselectchanged", () => {
@@ -26,10 +58,7 @@ export function wrappedLegendLayout(element: HTMLElement, names: string[], itemH
   let rowWidth = 0
   let rows = 1
   for (const name of names) {
-    const textWidth = Array.from(name).reduce(
-      (width, character) => width + (character.charCodeAt(0) <= 0xff ? 6.5 : 11),
-      0,
-    )
+    const textWidth = labelWidth(name)
     const itemWidth = Math.min(availableWidth, 30 + textWidth)
     if (rowWidth > 0 && rowWidth + itemGap + itemWidth > availableWidth) {
       rows += 1

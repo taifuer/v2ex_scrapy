@@ -13,6 +13,7 @@ from pathlib import Path
 
 import jieba
 from analysis.publication import connect_public_source
+from analysis.builders.relations import RelationHistory
 from v2ex_scrapy.analysis_policy import GROUP_EXCLUDED_NODES
 
 try:
@@ -56,7 +57,12 @@ TOKENIZER_CONTEXT_RULES = {
     "gpt": "disk-v2",
     ".net": "standalone-dot-v1",
     "体脂秤": "scale-v1",
-    "agent": "user-agent-v1",
+    "agent": "browser-automation-v2",
+    "pdd": "development-method-v1",
+    "cc": "coding-tool-context-v1",
+    "agy": "coding-tool-context-v1",
+    "neon": "gemini-model-v1",
+    "+ai": "plus-boundary-v1",
     "prompt": "shell-v1",
     "智能体": "scale-v1",
     "标普": "place-v1",
@@ -122,6 +128,16 @@ USER_AGENT_CONTEXT_RE = re.compile(
     r"ocular\s+agent|cloudinsight\s+agent|gitlab.{0,20}agent|1password.{0,20}agent|"
     r"agents?\s+of\s+s\.?h\.?i\.?e\.?l\.?d|监控.{0,12}agent|agent.{0,12}监控",
     re.IGNORECASE,
+)
+BROWSER_AUTOMATION_RE = re.compile(
+    r"多\s*agent|浏览器\s*agent|agent.{0,16}(?:操作|操控|控制|自动化|驱动).{0,10}(?:浏览器|chrome)|"
+    r"浏览器.{0,12}agent.{0,12}(?:操控|操作|自动化)|agent\s*平台", re.I,
+)
+TOOL_ABBREVIATIONS = {"agy": "Antigravity", "cc": "Claude Code"}
+TOOL_ABBREVIATION_RE = re.compile(r"(?<![a-z0-9_.@-])(agy|cc)(?![a-z0-9_])", re.I)
+TOOL_CONTEXT_RE = re.compile(
+    r"(?<![a-z0-9])(?:claude|anthropic|codex|cursor|gemini|opus|sonnet|antigravity|openai|"
+    r"copilot|openclaw|gpt|mcp)(?![a-z0-9])|大模型|智能体|反重力|封号|额度|重置|限额", re.I,
 )
 PROMPT_NON_AI_CONTEXT_RE = re.compile(
     r"prompt[-_]?toolkit|oh[-\s]?my[-\s]?zsh|"
@@ -543,6 +559,7 @@ class TitleTokenizer:
             segmented = CLOUD_SERVER_RE.sub(r" \1 云服务器 ", segmented)
         segmented = APPLE_CHIP_SUFFIX_RE.sub(r"\1 ", segmented)
         segmented = re.sub(r"(?i)\bagents\.md\b", " ", segmented)
+        segmented = re.sub(r"(?i)(?<=[a-z0-9])\+(?=ai(?![a-z0-9]))", " ", segmented)
         for match in self.segment_re.finditer(segmented):
             segment = match.group(0).strip()
             if not segment:
@@ -570,6 +587,19 @@ class TitleTokenizer:
         for match in COMPOUND_RE.finditer(cleaned):
             result.update(term for term in COMPOUND_MENTIONS[match[0]] if not self.should_drop(term))
         has_ai_context = bool(AI_CONTEXT_RE.search(cleaned))
+        if "拼多多" in result and re.search(r"(?i)\b(?:sdd|tdd|bdd)\b|开发流程|驱动开发", cleaned):
+            if not re.search(r"拼多多|拼夕夕|电商|购物|百亿补贴|下单", cleaned):
+                result.discard("拼多多")
+        if ("cc" in cleaned.lower() or "agy" in cleaned.lower()) and TOOL_CONTEXT_RE.search(cleaned):
+            for match in TOOL_ABBREVIATION_RE.finditer(cleaned):
+                if match[1].lower() == "cc" and re.search(r"攻击|抄送|DDoS|防御|Creative Commons", cleaned, re.I):
+                    continue
+                result.discard(self.canonical(match[1]))
+                result.add(TOOL_ABBREVIATIONS[match[1].lower()])
+        if "Neon" in result and re.search(r"Gemini\s*[\d.]*\s*Neon|Neon\s*模型", cleaned, re.I):
+            if not re.search(r"数据库|postgres|serverless", cleaned, re.I):
+                result.discard("Neon")
+                result.add("Gemini")
         if "JS" in result and JS_MERCHANT_RE.search(cleaned) and not re.search(
             r"脚本|代码|前端|程序|网页|javascript", cleaned, re.I
         ):
@@ -600,7 +630,10 @@ class TitleTokenizer:
                 result.remove(term)
         if "GPT" in result and GPT_DISK_CONTEXT_RE.search(cleaned) and not has_ai_context:
             result.remove("GPT")
-        if "Agent" in result and USER_AGENT_CONTEXT_RE.search(cleaned) and not has_ai_context:
+        if "Agent" in result and USER_AGENT_CONTEXT_RE.search(cleaned) and not (
+            has_ai_context or (BROWSER_AUTOMATION_RE.search(cleaned)
+                               and not re.search(r"user[\s._-]*agent|用户代理|请求头|伪装|UA\b", cleaned, re.I))
+        ):
             result.remove("Agent")
         if "Prompt" in result and PROMPT_NON_AI_CONTEXT_RE.search(cleaned) and not has_ai_context:
             result.remove("Prompt")
@@ -1023,7 +1056,7 @@ def sync_title_token_cache(
     cache_db: Path | None = None,
 ) -> dict[str, int | str]:
     cache_path = cache_db or analysis_dir / "content_tokens.sqlite"
-    cache = sqlite3.connect(cache_path, uri=True)
+    cache = sqlite3.connect(cache_path, uri=True, timeout=120)
     cache.executescript(
         """
         CREATE TABLE IF NOT EXISTS metadata (
@@ -1103,21 +1136,12 @@ def sync_title_token_cache(
     if batch:
         cache.executemany("INSERT OR REPLACE INTO title_tokens VALUES (?, ?, ?)", batch)
         updated += len(batch)
-    cache.execute(
-        "INSERT OR REPLACE INTO metadata VALUES ('tokenizer_fingerprint', ?)",
-        (fingerprint,),
-    )
-    cache.execute(
-        "INSERT OR REPLACE INTO metadata VALUES ('tokenizer_config', ?)",
-        (
-            json.dumps(
-                config_snapshot,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
-        ),
-    )
+    if cached_fingerprint is None or cached_fingerprint[0] != fingerprint or cached_config is None:
+        cache.executemany("INSERT OR REPLACE INTO metadata VALUES (?, ?)", [
+            ("tokenizer_fingerprint", fingerprint),
+            ("tokenizer_config", json.dumps(config_snapshot, ensure_ascii=False,
+                                            sort_keys=True, separators=(",", ":"))),
+        ])
     cache.commit()
     total = cache.execute("SELECT COUNT(*) FROM title_tokens").fetchone()[0]
     cache.close()
@@ -1260,6 +1284,7 @@ def build_content_hotspots(
     topic_counts: dict[str, Counter] = defaultdict(Counter)
     post_heaps: dict[tuple[str, str], list] = defaultdict(list)
     candidate_related_counts: dict[str, Counter] = defaultdict(Counter)
+    relation_history = RelationHistory("term")
     related_months = {term: Counter() for term in MONTHLY_RELATED_TERMS}
     monthly_post_heaps: dict[tuple[str, str], list] = defaultdict(list)
     rows = source.execute(
@@ -1298,15 +1323,14 @@ def build_content_hotspots(
             node_counts[term][node] += 1
             term_node_sets[term].add(node_hash)
             topic_counts[term].update(tags & selected_topics)
-            if period <= default_end_period:
-                _push_top(
-                    post_heaps[(term, period[:4])],
-                    (score, row["id"]),
-                    POSTS_PER_TERM_YEAR,
-                )
-            candidate_related_counts[term].update(
-                tokens - family_peers.get(term, {term})
+            _push_top(
+                post_heaps[(term, period[:4])],
+                (score, row["id"]),
+                POSTS_PER_TERM_YEAR,
             )
+            peers = tokens - family_peers.get(term, {term})
+            candidate_related_counts[term].update(peers)
+            relation_history.add(term, period, tags & selected_topics, peers, node, row["author"])
             if term in related_months and MONTHLY_RELATED_TERMS[term] in tokens:
                 related_months[term][period] += 1
             _push_top(
@@ -1359,8 +1383,7 @@ def build_content_hotspots(
 
     months_by_year: dict[str, list[str]] = defaultdict(list)
     for period in periods:
-        if period <= default_end_period:
-            months_by_year[period[:4]].append(period)
+        months_by_year[period[:4]].append(period)
     annual_rankings: dict[str, list] = {}
     annual_rows: dict[str, dict[str, list]] = {}
     for year, year_periods in sorted(months_by_year.items()):
@@ -1542,6 +1565,7 @@ def build_content_hotspots(
             "author_total": len(term_author_sets[term]),
             "node_total": len(term_node_sets[term]),
             "rows": term_rows,
+            "relations": relation_history.export(term, final_terms, author_counts[term], public_dir, _write_json),
             "annual_rows": [
                 [year, *annual_rows[year][term]]
                 for year in sorted(annual_rows)
@@ -1579,8 +1603,10 @@ def build_content_hotspots(
             "ranked": term in ranking_terms,
             "confirmed": term in confirmed_terms,
         }
+        # Search accepts the abbreviation on its own; counting it still requires tool context.
         aliases = sorted({variant.casefold() for variant in synonyms.get(term, [])
-                          if variant.casefold() != term.casefold()})
+                          if variant.casefold() != term.casefold()}
+                         | {key for key, target in TOOL_ABBREVIATIONS.items() if target == term})
         if aliases:
             term_index[term]["aliases"] = aliases
         if term in content_families:
@@ -1668,6 +1694,7 @@ def build_content_hotspots(
         "year_shards": year_shards,
         "terms": term_index,
     }
+    _remove_stale_json(public_dir, "dynamic-relations-term-*.json", relation_history.files)
     _write_json(public_dir / "dynamic-content-hotspots-index.json", index)
     latest = periods[-1]
     return {

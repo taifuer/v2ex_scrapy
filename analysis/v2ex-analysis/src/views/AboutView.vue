@@ -2,6 +2,8 @@
 type AboutSummary = {
   startPeriod: string
   endPeriod: string
+  topicsThrough?: string
+  commentsThrough?: string
   participants: number
   topics: number
   comments: number
@@ -48,7 +50,10 @@ const emit = defineEmits<{ catalog: [] }>()
             </ul>
           </div>
         </div>
-        <p class="about-scope">参与用户按发帖或评论的账号去重。节点累计达到 50 个有效帖子后收录详情，成员详情仅覆盖部分活跃用户。</p>
+        <p class="about-scope">
+          <template v-if="summary.topicsThrough">帖子收录至 {{ summary.topicsThrough }}<template v-if="summary.commentsThrough">，评论收录至 {{ summary.commentsThrough }}</template>。</template>
+          参与用户按发帖或评论的账号去重。节点累计达到 50 个有效帖子后收录详情，成员详情仅覆盖部分活跃用户。
+        </p>
       </section>
 
       <section>
@@ -77,7 +82,8 @@ const emit = defineEmits<{ catalog: [] }>()
           <p>话题和标题关键词详情按年选出综合互动排名前 10 的帖子和感谢数前 10 的评论，再按所选范围合并。节点详情默认展示全历史榜单，帖子和评论各最多 100 条。代表评论至少获得 3 次感谢。</p>
 
           <h3>数据来源与时间</h3>
-          <p>数据来自 V2EX 公开页面，按北京时间统计至最近收录的完整月。帖子与评论按各自的发布时间统计，新增成员按公开档案中的注册时间统计。浏览、收藏、感谢和回复数为抓取时的累计值，未公开的数值记为未知。</p>
+          <p>数据来自 V2EX 公开页面，按北京时间统计。帖子与评论按各自的发布时间统计，新增成员按公开档案中的注册时间统计。浏览、收藏、感谢和回复数为抓取时的累计值，未公开的数值记为未知。</p>
+          <p>月报、年报和趋势图包含最新收录的数据。统计区间含未结束的月份时，暂不显示该区间的同比和环比。话题和关键词的升降排名按完整月份比较。</p>
           <p>活跃时段以一小时为单位。例如，周三 10:00 至 11:00 的均值按所选区间内的周三天数计算。两个占比分别以所有周三的总量和整个区间的总量为基数。</p>
 
           <h3>许可与访问统计</h3>
